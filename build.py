@@ -62,6 +62,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
+import PIL
 from PIL import Image, ImageDraw, ImageFilter
 from fontTools.agl import UV2AGL
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
@@ -89,11 +90,13 @@ OUT = HERE / 'out'
 # draws it has changed: its own strokes (hashed per glyph) and the drawing code. Any edit
 # to the code files below throws the whole cache away, so a pen or tracing change can never
 # leave old outlines behind. The stroke tables are hashed per glyph instead, so editing a
-# few characters redraws only those. A release is built with --no-cache all the same.
+# few characters redraws only those. A release may be built from the cache once
+# tools/hz_cache.py has drawn a sample again and found the same outlines; --no-cache
+# draws everything. YISU_JOBS caps the processes a build runs at once (12).
 CACHE_DIR = HERE / 'work' / 'cache'
 CODE = ('build.py', 'cells.py', 'hanzi.py', 'outline.py', 'skeleton.py', 'spacing.py')
 
-VERSION = 1.032
+VERSION = 1.033
 # As written in names: three decimals, or more for a release between two (0.9991, 0.99991).
 # head.fontRevision is 16.16 fixed point, so past four decimals two versions can share
 # one fontRevision (0.99992 and 0.99993); the version in the names is the one that counts.
@@ -1130,14 +1133,15 @@ _CODE_MARK = None
 
 
 def code_mark():
-    """One hash of the drawing code and of potrace's version. The release number
-    draws nothing, so a new version keeps the outlines it did not change."""
+    """One hash of the drawing code and of the versions of potrace, NumPy and Pillow.
+    The release number draws nothing, so a new version keeps the outlines it did not change."""
     global _CODE_MARK
     if _CODE_MARK is None:
         h = hashlib.sha256()
         for name in CODE:
             h.update(name.encode() + b'\0' + re.sub(rb'(?m)^VERSION = .*$', b'', (HERE / name).read_bytes()))
         h.update(subprocess.run(['potrace', '--version'], stdout=subprocess.PIPE).stdout)
+        h.update(f'{np.__version__}|{PIL.__version__}'.encode())
         _CODE_MARK = h.hexdigest()
     return _CODE_MARK
 
@@ -1178,6 +1182,18 @@ def _render_glyph(job):
     return ch, v, cut_off, list(rec.value), left, right
 
 
+def variants(style, ch):
+    """How many forms a character has beside its default one."""
+    if ch in hanzi.ZHS:
+        # as mainland China sets it in a line, `.zhs`, and in a column, `.zhs.vert`
+        return 2 if ch in hanzi.VZHS else 1
+    if ch in hanzi.VERT_ALT:
+        return 1        # its form in a column, `.vert`
+    if ch in COMBINING_MARKS and ANCHOR[COMBINING_MARKS[ch]] == 'top':
+        return 1        # the capital form, `.case`
+    return style.alternates if kind(ch) == 'lower' else 0
+
+
 def make(style, shared=None, use_cache=None):
     """One font of a family. `shared` carries the Regular's vertical metrics,
     so both weights set lines alike."""
@@ -1201,16 +1217,8 @@ def make(style, shared=None, use_cache=None):
     by_char = {}         # char -> its default glyph's entry
     pending = []         # (name, ckey, ch, v, smooth)
     for ch in charset(style.mono) + list(hanzi.C):
-        variants = style.alternates if kind(ch) == 'lower' else 0
-        if ch in COMBINING_MARKS and ANCHOR[COMBINING_MARKS[ch]] == 'top':
-            variants = 1        # the capital form, `.case`
-        if ch in hanzi.ZHS:
-            # as mainland China sets it in a line, `.zhs`, and in a column, `.zhs.vert`
-            variants = 2 if ch in hanzi.VZHS else 1
-        elif ch in hanzi.VERT_ALT:
-            variants = 1        # its form in a column, `.vert`
         smooth = style.smooth
-        for v in range(variants + 1):
+        for v in range(variants(style, ch) + 1):
             name = glyph_name(ch) + suffix(ch, v)
             ckey = glyph_cache_key(style, ch, v, smooth) if use_cache else None
             hit = cache.get(name) if ckey is not None else None
@@ -1226,7 +1234,7 @@ def make(style, shared=None, use_cache=None):
                 pending.append((name, ckey, ch, v, smooth))
 
     if pending:
-        workers = min(12, os.cpu_count() or 4)
+        workers = min(int(os.environ.get('YISU_JOBS', 12)), os.cpu_count() or 4)
         jobs = [(ch, v, smooth) for _name, _ckey, ch, v, smooth in pending]
         if workers > 1 and len(jobs) >= 32:
             with ProcessPoolExecutor(workers, initializer=_init_worker, initargs=(style.key, style.bold)) as pool:
@@ -1242,7 +1250,7 @@ def make(style, shared=None, use_cache=None):
                 continue
             rec = RecordingPen()
             rec.value = rec_val
-            if ckey is not None:
+            if ckey is not None and not cut_off:     # one that is cut off is drawn again, and said again
                 cache[name] = (ckey, rec_val, left, right)
                 cache_dirty = True
             glyphs[name] = {'ch': ch, 'rec': rec, 'left': left, 'right': right, 'variant': v}

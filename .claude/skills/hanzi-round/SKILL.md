@@ -429,6 +429,47 @@ What it can't move: parts drawn in place on the full grid as strokes (屬's
 redrawn by hand. Run the gates on the whole change as usual; the search is
 how a move is picked, not a gate.
 
+For many forms, or a part whose boxes all need a little, use
+`tools/hz_relax.py`. It moves every part of a form together, a step at a
+time, and weighs the ink it parts against the white it closes and the way it
+goes. Do the named parts first (`--parts 80`): about half of all joined ink
+is inside them, and 襄 moved once clears 嚷 壤 鑲 釀. A named part is judged
+in several forms that hold it, the commonest and the smallest. Then the
+forms' own boxes (`--rows 1-1500`). Keep what it finds with `--found FILE`,
+read the sheets, and write it with `--apply FILE`. It lists forms that join
+a little more as "then:"; run it on those next.
+
+### Strokes that join in the bold
+
+- A ㄑ drawn flat fuses with the next: its two legs need the height. Where 巛
+  is set low, use `K['巛扁']`, not `K['巛']` in a flatter box.
+- Dots stacked in a frame (為, 熱) want to be straighter and further apart
+  than in the Regular; look at them in Louhen Bold first.
+- The top of a stroke above y = 30 is cut in Yinni. Begin it at about 42.
+
+### Reading 教育部's frames
+
+In the built-in browser, 筆順學習網 draws its last frame on a canvas. Show a
+dozen characters at once, then one large where a junction is in doubt. Look
+at them there and save nothing. Ask one thing of each: how many strokes,
+which one runs through, where it starts, hook or none.
+
+### Keeping the checks quick
+
+`hz_ink`, `hz_holes` and `edges` keep what they measured in
+`work/cache/measure`, under a hash of the drawing code, the tool and the
+form (`YISU_NO_CACHE=1` measures all again). In a new worktree copy
+`work/cache` first (`cp -cR`), and run the gates side by side with
+`--jobs 7`: seven gates at full width each are slower than one.
+
+The build keeps outlines the same way, in `work/cache`. A release may be
+built from it: run `tools/hz_cache.py` after the build, which draws a
+sample of every font's kept outlines again and fails when one differs.
+A change to `build.py`, `hanzi.py` or another drawing file empties the
+cache, so put such changes together in one release. On a machine that is
+also doing something else, cap the build with `YISU_JOBS=8` and `nice`,
+and run one heavy job at a time.
+
 ## 2. Check the edges, then merge
 
 ```
