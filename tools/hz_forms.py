@@ -105,7 +105,8 @@ for ch, v in h.C.items():
     in_trad = ch in trad or ch not in simp
     if in_trad and mainland_parts(v, set()):
         bad.append(f"{ch} is Taiwan's too but draws the mainland's {' '.join(sorted(mainland_parts(v, set())))}")
-    if in_simp and split_grass(h.ZHS.get(ch, v)):
+    # a draft's shared character has no ZHS form yet: it is listed below, not failed
+    if in_simp and (ch in h.ZHS or not a.batch) and split_grass(h.ZHS.get(ch, v)):
         bad.append(f"{ch}'s mainland form has Taiwan's split 艹")
     mainland = flatten(h._mainland(v))
     if mainland == flatten(v):
