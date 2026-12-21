@@ -42,6 +42,8 @@ import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+import _memo
+
 ROOT = Path(__file__).resolve().parent.parent
 STYLES = ('yinni', 'huasha', 'louhen')
 MIN = 3          # cells: smaller white specks are not openings
@@ -147,15 +149,26 @@ def measure(keys):
     return out
 
 
-def measured(tree, keys, jobs):
-    """measure() run in `tree`, the keys spread over processes."""
-    keys = list(keys)
-    chunks = [keys[i::jobs] for i in range(jobs) if keys[i::jobs]]
-    out = {}
-    with ProcessPoolExecutor(len(chunks) or 1) as ex:
-        for part in ex.map(_run, [(str(tree), c) for c in chunks]):
-            out.update(part)
-    return out
+def measured(tree, keys, jobs, drawn):
+    """measure() run in `tree`, the keys spread over processes. `drawn` is
+    forms(tree): what each key is drawn from, so what was measured before is
+    not measured again."""
+    memo = _memo.Memo('holes', [__file__], tree, ROOT)
+    known, left = {}, []
+    for f, ch in keys:
+        got = memo.get(f + ch, drawn['parts'].get(f + ch))
+        if got is None:
+            left.append((f, ch))
+        else:
+            known[f + ch] = got
+    chunks = [left[i::jobs] for i in range(jobs) if left[i::jobs]]
+    if chunks:
+        with ProcessPoolExecutor(len(chunks)) as ex:
+            for part in ex.map(_run, [(str(tree), c) for c in chunks]):
+                known.update(part)
+                for k, v in part.items():
+                    memo.put(v, k, drawn['parts'].get(k))
+    return {f + ch: known[f + ch] for f, ch in keys if f + ch in known}
 
 
 def _run(job):
@@ -179,7 +192,9 @@ def worse(was, now):
 
 DUMP = ('import sys, json, hashlib; sys.path.insert(0, "."); import hanzi_strokes as h; from hanzi import flatten; '
         'd = lambda v: hashlib.md5(repr(flatten(v)).encode()).hexdigest(); '
-        'print(json.dumps({"C": {k: d(v) for k, v in h.C.items()}, "S": {k: d(v) for k, v in h.ZHS.items()}}))')
+        'print(json.dumps({"C": {k: d(v) for k, v in h.C.items()}, "S": {k: d(v) for k, v in h.ZHS.items()}, '
+        # and as grouped into parts, which is what measure() reads
+        '"parts": {f + k: hashlib.md5(repr(v).encode()).hexdigest() for f, t in (("C", h.C), ("S", h.ZHS)) for k, v in t.items()}}))')
 
 
 def by_range(parts):
@@ -228,7 +243,7 @@ def main():
         print(json.dumps(measure(json.loads(a.measure)), ensure_ascii=False))
         return
     if a.where:
-        got = measured(ROOT, [(f, ch) for ch in a.where for f in 'CS'], a.jobs)
+        got = measured(ROOT, [(f, ch) for ch in a.where for f in 'CS'], a.jobs, forms(ROOT))
         for k, parts in got.items():
             for r, row in parts.items():
                 print(k, r, '  '.join(f'{p} {len([s for s in v if s >= BIG])} of {BIG}+ / {sum(v)} cells' for p, v in zip(STYLES, row)))
@@ -249,7 +264,7 @@ def main():
             new = [k for k in now['C'] if len(k) == 1 and k not in was['C']] + \
                   [k + '(S)' for k in now['S'] if len(k) == 1 and k not in was['S'] and now['S'][k] != now['C'].get(k)]
             keys = [('C', k) for k in default] + [('S', k) for k in mainland]
-            old, now_ = measured(base, keys, a.jobs), measured(ROOT, keys, a.jobs)
+            old, now_ = measured(base, keys, a.jobs, was), measured(ROOT, keys, a.jobs, now)
         finally:
             if base.exists() and subprocess.run(['git', 'worktree', 'remove', '--force', str(base)], cwd=ROOT).returncode:
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
