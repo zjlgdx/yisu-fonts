@@ -223,6 +223,23 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   identity, so the mainland 房 silently took Taiwan's 撇. A variant of a part
   in `_TW_PARTS` is itself a pair (`K['戶短']`, `K['户短']`). After a fix,
   check that no character's two forms became the same drawing.
+  莫's 艹 was written out the same way in 1.034, and the mainland's 幕 慕 墓 暮
+  got the split top; `hz_forms.py` now fails on a split 艹 in any mainland form.
+- **Look for filled-in characters in 漏痕 Bold, by frequency.** 128 characters
+  to a picture shows which have closed up; it found 差 島 愛 in the first
+  2,000 rows, which no gate had named, since they were no worse than before.
+- **A part on the left needs its own drawing.** 山 and 巾 squeezed to 40% of
+  their width had their three 豎 meet. `L['山']` and `L['巾']` are drawn at
+  that width, and the right side starts where they end.
+- **A part made taller lands on what is under it.** 鼓 grew to the full
+  height for 鼓 and ran into 目 in 瞽, 卑 in 鼙, 冬 in 鼕. After changing a
+  part's own height, set the boxes of every character that stacks it.
+- **A redraw can lose a stroke, and every ink gate likes it.** 1.035's first
+  厥 had no 橫 in 屰, 裹 no 撇 捺 in 果, 誓 no 點 in 言: more open, so all the
+  measures improved. `hz_diff.py REF` now fails when a form is drawn in fewer
+  strokes than before; `--fewer 字` names one that is right.
+- **Cut the next release's branch from the final commit.** Squashing 1.033
+  after 1.034 had been cut from it made the merge conflict all over.
 - **Lifting a part can push it into the next.** 0.980's lift moved 𠬶's 又
   up onto its 冖 (寝 寢 浸). After a mechanical pass, look at every changed
   character large, not only the ones the pass was written for.

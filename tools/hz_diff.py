@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every form a change touched, before and after, large enough to judge.
 
-    tools/hz_diff.py REF OUT_PREFIX [--per 6] [--size 220] [--list-only]
+    tools/hz_diff.py REF OUT_PREFIX [--per 6] [--size 220] [--list-only] [--fewer CHARS]
 
 Editing one part redraws every character that holds it, and the ones nobody
 meant to change are where the damage is: 0.980 lifted 又 for 侵 and pushed it
@@ -15,6 +15,11 @@ the same on OUT_PREFIX-s-NN.jpg. OUT_PREFIX.txt lists the characters, and any
 drawn at REF that are gone now. A sheet of twelve
 keeps a character about 300 pixels wide when the sheet is read at 2,000 across;
 at forty-eight a sheet, two strokes run together look the same as two apart.
+
+It exits 1 when a form is drawn in fewer strokes than at REF: a redraw that
+opens a character up by leaving one out (厥 without 屰's 橫, 裹 without 果's
+撇 and 捺, 誓 without 言's 點) passes every gate that measures ink. Two strokes
+now drawn as one path count as fewer too: check them, and name them in --fewer.
 
 The reviewer is someone who did not make the change (a fresh agent with the
 sheets and the checklist in the hanzi-round skill, no account of what was
@@ -34,7 +39,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 DUMP = ('import sys, json, hashlib; sys.path.insert(0, "."); import hanzi_strokes as h; from hanzi import flatten; '
-        'd = lambda v: hashlib.md5(repr(flatten(v)).encode()).hexdigest(); '
+        'd = lambda v: str(len(flatten(v))) + " " + hashlib.md5(repr(flatten(v)).encode()).hexdigest(); '
         'print(json.dumps({"C": {k: d(v) for k, v in h.C.items()}, "S": {k: d(v) for k, v in h.ZHS.items()}}))')
 
 MAINLAND = ('import sys, runpy; sys.path.insert(0, "tools"); import _repo; h = _repo.load(); h.C.update(h.ZHS); '
@@ -82,6 +87,7 @@ def main():
     ap.add_argument('--per', type=int, default=6)
     ap.add_argument('--size', type=int, default=220)
     ap.add_argument('--list-only', action='store_true')
+    ap.add_argument('--fewer', default='', help='characters looked at that are rightly drawn in fewer strokes now')
     a = ap.parse_args()
     out = str(Path(a.out).resolve())
     with tempfile.TemporaryDirectory() as tmp:
@@ -100,17 +106,24 @@ def main():
                   f'{len(mainland)} mainland forms of their own changed, {len(gone)} gone, since {a.ref}')
             if gone:
                 print('GONE (drawn at', a.ref, 'and not now):', ''.join(gone))
+            def count(d, k):
+                return int(d[k].split()[0]) if k in d else 0
+            fewer = [f'{k}{mark} {count(was[t], k)} -> {count(now[t], k)}' for t, mark, ks in (('C', '', default), ('S', '(S)', mainland))
+                     for k in ks if count(now[t], k) < count(was[t], k) and k not in a.fewer]
+            if fewer:
+                print('FAIL drawn in fewer strokes than at', f'{a.ref}:', ', '.join(fewer))
             if a.list_only:
-                return
+                return bool(fewer)
             n = sheets(base, Path(tmp), out, [k for k in default if k in was['C']], [k for k in default if k not in was['C']],
                        a.per, a.size, False)
             m = sheets(base, Path(tmp), out + '-s', [k for k in mainland if k in was['S']], [k for k in mainland if k not in was['S']],
                        a.per, a.size, True)
             print(f'{n} sheets {out}-01.jpg ... and {m} of mainland forms {out}-s-01.jpg ...: before above the band, after below; list in {out}.txt')
+            return bool(fewer)
         finally:
             if base.exists() and subprocess.run(['git', 'worktree', 'remove', '--force', str(base)], cwd=ROOT).returncode:
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

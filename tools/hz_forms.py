@@ -8,7 +8,10 @@ Taiwan and the mainland write differently (hanzi_strokes._TW_PARTS: 艹 as
   form, and that form is the drawing with the mainland's parts;
 - a Simplified-only character uses no Taiwan part;
 - a character Taiwan writes holds no mainland part in its default drawing
-  (獾 once took the mainland's 雚, so Traditional text got it too).
+  (獾 once took the mainland's 雚, so Traditional text got it too);
+- no mainland form has a 艹 split in two, whoever drew it. The rules above know
+  a part by its name, so a 十十 written out inside a list of strokes passed
+  them (幕 慕 墓 暮 in 1.034).
 
 A pair in _TW_PARTS is a part every character writes differently. Where only
 one character does (釉's side, 蚤's top), pair that character's own part, not
@@ -24,6 +27,7 @@ with --batch those are listed to add after the merge, not failed.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -74,6 +78,25 @@ def mainland_parts(x, out):
     return out
 
 
+def split_grass(v):
+    """Is there a 十十 in the drawing: four strokes in a row, two 橫 end to end
+    at one height, each with a 豎 of its own through it?"""
+    ends = []
+    for kind, path in flatten(v):
+        n = [float(t) for t in re.findall(r'-?\d+\.?\d*(?:e-?\d+)?', path)]
+        ends.append((kind, *n) if kind == 'E' and len(n) == 4 else None)
+    for i in range(len(ends) - 3):
+        four = ends[i:i + 4]
+        if None in four:
+            continue
+        flat = sorted((e for e in four if abs(e[4] - e[2]) < abs(e[3] - e[1]) / 4), key=lambda e: e[1])
+        up = sorted((e for e in four if abs(e[3] - e[1]) < abs(e[4] - e[2]) / 4), key=lambda e: e[1])
+        if len(flat) == len(up) == 2 and flat[0][3] < flat[1][1] and abs(flat[0][2] - flat[1][2]) < flat[0][3] - flat[0][1] \
+                and all(f[1] < u[1] < f[3] and u[2] < f[2] < u[4] for f, u in zip(flat, up)):
+            return True
+    return False
+
+
 bad, owed = [], []
 for ch, v in h.C.items():
     if not han(ch):
@@ -82,6 +105,8 @@ for ch, v in h.C.items():
     in_trad = ch in trad or ch not in simp
     if in_trad and mainland_parts(v, set()):
         bad.append(f"{ch} is Taiwan's too but draws the mainland's {' '.join(sorted(mainland_parts(v, set())))}")
+    if in_simp and split_grass(h.ZHS.get(ch, v)):
+        bad.append(f"{ch}'s mainland form has Taiwan's split 艹")
     mainland = flatten(h._mainland(v))
     if mainland == flatten(v):
         continue                       # no Taiwan part
