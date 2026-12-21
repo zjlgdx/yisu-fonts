@@ -225,6 +225,21 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   check that no character's two forms became the same drawing.
   莫's 艹 was written out the same way in 1.034, and the mainland's 幕 慕 墓 暮
   got the split top; `hz_forms.py` now fails on a split 艹 in any mainland form.
+- **The count can be right and the form wrong.** Set 48 common characters (8
+  across) beside the same 48 on 教育部's
+  筆順學習網, screen by screen, by frequency. 24 screens found what no gate
+  could: 肉 with a 點 and a 提 in Taiwan's form where every 肖 背 骨 胡 had 月's
+  two bars, 次's 二, 化's 撇, 呈's 撇, 寒's two dots side by side. It finds parts:
+  fix the part, then look up each user that may be the other part (月 or 肉:
+  朧 朐 刖 are 月 whatever their radical says).
+- **A mainland part is its own list, and holds no Taiwan part.** `K['骨']`
+  redrawn with `K['⺼T']` gave Taiwan's form to the mainland's 骨 髓 滑 too;
+  `hz_forms.py` now fails on it. A part paired in `_TW_PARTS` is swapped by
+  identity, so where the mainland writes 王 for 呈's 𡈼, `K['𡈼']` is a copy of
+  王, not `K['王']` itself.
+- **A dot inside a box is as wide as the pen.** ⺼'s first 點 spanned the box
+  and filled 壓 徹 隨 罷 in 漏痕 Bold. Try such a part at a fifth of the width
+  before fixing its users: a shorter dot, off the right wall, cured nine at once.
 - **Look for filled-in characters in 漏痕 Bold, by frequency.** 128 characters
   to a picture shows which have closed up; it found 差 島 愛 in the first
   2,000 rows, which no gate had named, since they were no worse than before.
