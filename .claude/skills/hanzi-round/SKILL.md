@@ -237,7 +237,8 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
 - **A redraw can lose a stroke, and every ink gate likes it.** 1.035's first
   厥 had no 橫 in 屰, 裹 no 撇 捺 in 果, 誓 no 點 in 言: more open, so all the
   measures improved. `hz_diff.py REF` now fails when a form is drawn in fewer
-  strokes than before; `--fewer 字` names one that is right.
+  strokes than before, or more; check the count against the standard, and
+  `--recounted 字` names one that is right.
 - **Cut the next release's branch from the final commit.** Squashing 1.033
   after 1.034 had been cut from it made the merge conflict all over.
 - **Lifting a part can push it into the next.** 0.980's lift moved 𠬶's 又

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Every form a change touched, before and after, large enough to judge.
 
-    tools/hz_diff.py REF OUT_PREFIX [--per 6] [--size 220] [--list-only] [--fewer CHARS]
+    tools/hz_diff.py REF OUT_PREFIX [--per 6] [--size 220] [--list-only] [--recounted CHARS]
 
 Editing one part redraws every character that holds it, and the ones nobody
 meant to change are where the damage is: 0.980 lifted 又 for 侵 and pushed it
@@ -16,10 +16,13 @@ drawn at REF that are gone now. A sheet of twelve
 keeps a character about 300 pixels wide when the sheet is read at 2,000 across;
 at forty-eight a sheet, two strokes run together look the same as two apart.
 
-It exits 1 when a form is drawn in fewer strokes than at REF: a redraw that
+It exits 1 when a form is drawn in fewer or more strokes than at REF: a redraw that
 opens a character up by leaving one out (厥 without 屰's 橫, 裹 without 果's
 撇 and 捺, 誓 without 言's 點) passes every gate that measures ink. Two strokes
-now drawn as one path count as fewer too: check them, and name them in --fewer.
+now drawn as one path count as fewer too, and one stroke cut in two counts as
+more (匋's and 御's turns in 1.034: a count off the standard, and no ink to show
+it). Check them against the standard, and name the ones that are right in
+--recounted.
 
 The reviewer is someone who did not make the change (a fresh agent with the
 sheets and the checklist in the hanzi-round skill, no account of what was
@@ -87,7 +90,7 @@ def main():
     ap.add_argument('--per', type=int, default=6)
     ap.add_argument('--size', type=int, default=220)
     ap.add_argument('--list-only', action='store_true')
-    ap.add_argument('--fewer', default='', help='characters looked at that are rightly drawn in fewer strokes now')
+    ap.add_argument('--recounted', default='', help='characters whose new stroke count was checked against the standard')
     a = ap.parse_args()
     out = str(Path(a.out).resolve())
     with tempfile.TemporaryDirectory() as tmp:
@@ -108,18 +111,18 @@ def main():
                 print('GONE (drawn at', a.ref, 'and not now):', ''.join(gone))
             def count(d, k):
                 return int(d[k].split()[0]) if k in d else 0
-            fewer = [f'{k}{mark} {count(was[t], k)} -> {count(now[t], k)}' for t, mark, ks in (('C', '', default), ('S', '(S)', mainland))
-                     for k in ks if count(now[t], k) < count(was[t], k) and k not in a.fewer]
-            if fewer:
-                print('FAIL drawn in fewer strokes than at', f'{a.ref}:', ', '.join(fewer))
+            recount = [f'{k}{mark} {count(was[t], k)} -> {count(now[t], k)}' for t, mark, ks in (('C', '', default), ('S', '(S)', mainland))
+                     for k in ks if k in was[t] and k in now[t] and count(now[t], k) != count(was[t], k) and k not in a.recounted]
+            if recount:
+                print('FAIL not in the strokes it had at', f'{a.ref}:', ', '.join(recount))
             if a.list_only:
-                return bool(fewer)
+                return bool(recount)
             n = sheets(base, Path(tmp), out, [k for k in default if k in was['C']], [k for k in default if k not in was['C']],
                        a.per, a.size, False)
             m = sheets(base, Path(tmp), out + '-s', [k for k in mainland if k in was['S']], [k for k in mainland if k not in was['S']],
                        a.per, a.size, True)
             print(f'{n} sheets {out}-01.jpg ... and {m} of mainland forms {out}-s-01.jpg ...: before above the band, after below; list in {out}.txt')
-            return bool(fewer)
+            return bool(recount)
         finally:
             if base.exists() and subprocess.run(['git', 'worktree', 'remove', '--force', str(base)], cwd=ROOT).returncode:
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
