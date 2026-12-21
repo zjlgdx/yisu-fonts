@@ -39,7 +39,6 @@ import os
 import subprocess
 import sys
 import tempfile
-from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -72,28 +71,41 @@ def leaves(item):
 
 
 def openings(m):
-    """Sizes of the white regions that don't reach the edge, MIN cells or more."""
+    """Sizes of the white regions that don't reach the edge, MIN cells or more.
+
+    Each row's white runs are joined to the runs they touch in the row above (union-find), which
+    gives the same regions as filling cell by cell at a fraction of the time."""
+    import numpy as np
     h, w = m.shape
-    seen = m.copy()
-    out = []
-    for y0 in range(h):
-        for x0 in range(w):
-            if seen[y0, x0]:
-                continue
-            q = deque([(y0, x0)])
-            seen[y0, x0] = True
-            n, edge = 0, False
-            while q:
-                y, x = q.popleft()
-                n += 1
-                edge = edge or y in (0, h - 1) or x in (0, w - 1)
-                for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
-                    if 0 <= yy < h and 0 <= xx < w and not seen[yy, xx]:
-                        seen[yy, xx] = True
-                        q.append((yy, xx))
-            if not edge and n >= MIN:
-                out.append(n)
-    return sorted(out)
+    parent, size, edge = [], [], []
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    above = []
+    for y in range(h):
+        d = np.diff(np.concatenate(([True], m[y], [True])).astype(np.int8))
+        runs, at = [], 0
+        for a, b in zip(np.flatnonzero(d == -1).tolist(), np.flatnonzero(d == 1).tolist()):
+            i = len(parent)
+            parent.append(i)
+            size.append(b - a)
+            edge.append(y in (0, h - 1) or a == 0 or b == w)
+            while at < len(above) and above[at][1] <= a:
+                at += 1
+            k = at
+            while k < len(above) and above[k][0] < b:
+                r, q = root(above[k][2]), root(i)
+                if r != q:
+                    parent[q] = r
+                    size[r] += size[q]
+                    edge[r] = edge[r] or edge[q]
+                k += 1
+            runs.append((a, b, i))
+        above = runs
+    return sorted(size[i] for i in range(len(parent)) if parent[i] == i and not edge[i] and size[i] >= MIN)
 
 
 def measure(keys):

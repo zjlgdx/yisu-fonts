@@ -24,7 +24,7 @@ Releases 0.430 and 0.431 shipped a terminal build, Pinboard Typewriter NF CN, wh
 | `order.py`, `hanzi_order.tsv` | The order Chinese is drawn in, most frequent first, Traditional and Simplified on one row, made from Unihan (see the README). Run `order.py` on a newer Unihan to refresh it. A round takes the next rows not yet drawn. |
 | `audit.py`, `proof.py`, `spacing.py`, `sheet.py` | Checks and proof sheets. `sheet.py docs/specimen.png` makes the README's specimen; `tools/readme_art.py` its logo and the three families' line of 《前赤壁賦》, light and dark. |
 | `outline.py`, `subset.py` | Letters for the Pinboard theme's board: SVG outlines, or WOFF2 subsets. |
-| `tools/` | A Chinese round from draft to release: what's left to draw (`hz_todo.py`), contact sheets (`hz_sheet.py`), the canvas-edge check (`edges.py`), merging a round (`merge_round.py`), the checks below in one go (`check_fonts.py`), the round's proof, the pull request and the release. `.claude/skills/hanzi-round` walks through them. |
+| `tools/` | A Chinese round from draft to release: what's left to draw (`hz_todo.py`), contact sheets (`hz_sheet.py`), the canvas-edge check (`edges.py`), every part beside a Kai font (`hz_beside.py`), merging a round (`merge_round.py`), the checks below in one go (`check_fonts.py`), the round's proof, the pull request and the release. `.claude/skills/hanzi-round` walks through them. |
 | `work/` | Drafts: a round's batches, Unihan, proofs. Not committed. |
 | `out/` | Where the build writes the fonts. Not committed: each release attaches them (`.otf` and `.woff2`) on GitHub Releases. |
 

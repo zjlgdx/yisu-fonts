@@ -23,9 +23,11 @@ intended).
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image
@@ -52,21 +54,25 @@ def sheet(tree, out, chars, per, size, mainland):
 
 
 def sheets(base, tmp, prefix, old, new, per, size, mainland):
-    """Before above the band and after below for `old`; `new` as it is now."""
-    step, n = per * 2, 0
-    for i in range(0, len(old), step):
-        chars = ''.join(old[i:i + step])
-        top = sheet(base, tmp / 'a.jpg', chars, per, size, mainland)
-        bottom = sheet(ROOT, tmp / 'b.jpg', chars, per, size, mainland)
-        img = Image.new('RGB', (max(top.width, bottom.width), top.height + bottom.height + 28), (40, 58, 90))
-        img.paste(top, (0, 0))
-        img.paste(bottom, (0, top.height + 28))
-        n += 1
-        img.save(f'{prefix}-{n:02d}.jpg', quality=88)
-    for i in range(0, len(new), step * 2):
-        n += 1
-        sheet(ROOT, Path(f'{prefix}-{n:02d}.jpg'), ''.join(new[i:i + step * 2]), per, size, mainland)
-    return n
+    """Before above the band and after below for `old`; `new` as it is now. Drawn several at once."""
+    step = per * 2
+    rows = [''.join(old[i:i + step]) for i in range(0, len(old), step)]
+    added = [''.join(new[i:i + step * 2]) for i in range(0, len(new), step * 2)]
+    mark = 's' if mainland else 't'
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) * 2 // 3)) as ex:      # each draws in a process of its own
+        tops = [ex.submit(sheet, base, tmp / f'{mark}a{n}.jpg', c, per, size, mainland) for n, c in enumerate(rows)]
+        bottoms = [ex.submit(sheet, ROOT, tmp / f'{mark}b{n}.jpg', c, per, size, mainland) for n, c in enumerate(rows)]
+        alone = [ex.submit(sheet, ROOT, Path(f'{prefix}-{len(rows) + n + 1:02d}.jpg'), c, per, size, mainland)
+                 for n, c in enumerate(added)]
+        for n, (t, b) in enumerate(zip(tops, bottoms), 1):
+            top, bottom = t.result(), b.result()
+            img = Image.new('RGB', (max(top.width, bottom.width), top.height + bottom.height + 28), (40, 58, 90))
+            img.paste(top, (0, 0))
+            img.paste(bottom, (0, top.height + 28))
+            img.save(f'{prefix}-{n:02d}.jpg', quality=88)
+        for x in alone:
+            x.result()
+    return len(rows) + len(added)
 
 
 def main():

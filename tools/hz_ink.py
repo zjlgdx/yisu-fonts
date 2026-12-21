@@ -188,11 +188,11 @@ def survey(batch='', only=None, jobs=None):
     keys += [('S', ch) for ch, item in H.ZHS.items() if hz_gate.is_han(ch) and (only is None or ch in only)
              and (ch not in H.C or hanzi.flatten(item) != hanzi.flatten(H.C[ch]))]
     jobs = jobs or max(1, (os.cpu_count() or 2) - 2)
-    if len(keys) < 40:
+    if len(keys) < 4:
         return work((batch, keys))
-    out = {}
-    with ProcessPoolExecutor(jobs) as ex:
-        for part in ex.map(work, [(batch, keys[i::jobs * 8]) for i in range(jobs * 8)]):
+    n, out = min(len(keys), jobs * 8), {}
+    with ProcessPoolExecutor(min(jobs, n)) as ex:
+        for part in ex.map(work, [(batch, keys[i::n]) for i in range(n)]):
             out.update(part)
     return out
 
