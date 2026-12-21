@@ -241,6 +241,24 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   `--recounted 字` names one that is right.
 - **Cut the next release's branch from the final commit.** Squashing 1.033
   after 1.034 had been cut from it made the merge conflict all over.
+- **The same strokes can still be the wrong form.** 木 under a part ends in a
+  點 in Taiwan and a 捺 on the mainland, 麻 holds 𣏟 in one and 林 in the
+  other, 茶 has a hook in one only. The counts agree, so no gate sees it, and
+  1.037 still drew the mainland's for all of them. Read the last strokes off
+  教育部's viewer, a class at a time (what 木 禾 米 大 do under, over and beside a
+  part), and the mainland's off a stroke list that names 捺 and 点.
+- **What sits at the left ends in a 點 in both standards** (黎 馥 矮 粼), even
+  where the same part ends in a 捺 on its own (委 香 莫). Give it its own unpaired
+  part (`K['禾左']`), or `_mainland()` puts the 捺 back.
+- **Six uprights need even spacing.** 𣏟's legs drawn as close to its 豎 as
+  教育部's brush puts them made one block in the bold pens. Space the uprights
+  evenly across the part first, then look.
+- **Dots on the left run into the upright.** 忄 糸 金 火 米 鳥 each need their
+  dots drawn clear of the 豎 for that width (1.036, 1.037); one part fixed
+  opens hundreds of characters.
+- **Run `edges.py` again after the last edit.** 隶 went over the top in the
+  edit made after the edges were checked, and only the build's "cut off"
+  lines caught it. `grep "cut off"` in the build's log is part of the check.
 - **Lifting a part can push it into the next.** 0.980's lift moved 𠬶's 又
   up onto its 冖 (寝 寢 浸). After a mechanical pass, look at every changed
   character large, not only the ones the pass was written for.
