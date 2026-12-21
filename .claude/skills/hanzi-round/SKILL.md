@@ -335,6 +335,15 @@ and whole classes shipped: 思 on 虍's 七 in 慮 for two hundred versions, 又
   change was for; another model is better still. Its brief forbids writing
   files and saving reference images. A finding is settled by the gate or a
   larger render, not by arguing.
+- **A right count is still not a right shape: put the parts beside a Kai.**
+  `tools/hz_beside.py work/b --tw FONT --cn FONT` draws every list of strokes
+  once, large, in the commonest character that shows it, with a Kai font of
+  this machine beside it (looked at only; never traced, measured or
+  committed). 1.031 found 那 with a 豎 for a 橫, 凤 holding 风's ㄨ, 追 reading
+  as 迫, 烏 drawn as 鳥 and 农 as 衣 this way, some of them among the first
+  hundred characters, after a hundred releases that had each passed every
+  gate. Read every pair stroke by stroke, look a doubt up in its own
+  standard, and run it again after a round that adds parts.
 - **A lesson becomes a check.** When something gets past all this, add the
   measurement to `hz_gate.py` and a seed to its self-test before fixing the
   glyph. A sentence here is the last resort, for what no script can see.

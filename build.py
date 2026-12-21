@@ -93,7 +93,7 @@ OUT = HERE / 'out'
 CACHE_DIR = HERE / 'work' / 'cache'
 CODE = ('build.py', 'cells.py', 'hanzi.py', 'outline.py', 'skeleton.py', 'spacing.py')
 
-VERSION = 1.030         # nameID 5 and the tag; head.fontRevision holds it to 1/65536
+VERSION = 1.031         # nameID 5 and the tag; head.fontRevision holds it to 1/65536
 # As written in names: three decimals, or more for a release between two (0.9991, 0.99991).
 # head.fontRevision is 16.16 fixed point, so past four decimals two versions can share
 # one fontRevision (0.99992 and 0.99993); the version in the names is the one that counts.
@@ -1130,12 +1130,13 @@ _CODE_MARK = None
 
 
 def code_mark():
-    """One hash of the drawing code and of potrace's version."""
+    """One hash of the drawing code and of potrace's version. The release number
+    draws nothing, so a new version keeps the outlines it did not change."""
     global _CODE_MARK
     if _CODE_MARK is None:
         h = hashlib.sha256()
         for name in CODE:
-            h.update(name.encode() + b'\0' + (HERE / name).read_bytes())
+            h.update(name.encode() + b'\0' + re.sub(rb'(?m)^VERSION = .*$', b'', (HERE / name).read_bytes()))
         h.update(subprocess.run(['potrace', '--version'], stdout=subprocess.PIPE).stdout)
         _CODE_MARK = h.hexdigest()
     return _CODE_MARK
