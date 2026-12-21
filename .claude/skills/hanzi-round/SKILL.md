@@ -238,6 +238,14 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   撇 right through the 豎曲鉤, 訴's dot crosses the 豎 on the mainland only,
   and 話 活 刮 share a drawing with 舌 but not its 干 (1.041). List the users,
   set them beside the standard's viewer, and split off the ones that differ.
+- **A reviewer of a class finds the class's old faults too.** 1.042 changed
+  the last stroke of 侯; the reviewer, reading every 侯, saw that its top was
+  drawn 厂 where both standards write a 橫折, and that 癶's two 撇 stood on the
+  wrong side of its 捺. Neither was new, and no gate counts them. Fix what is
+  in the class before the release; list the rest in the tracking issue.
+- **Search for inline copies before redrawing a part.** 誤 held its own copy
+  of 吳's strokes and kept the old form; grep the strokes of the part's old
+  drawing as well as its name.
 - **A mainland part is its own list, and holds no Taiwan part.** `K['骨']`
   redrawn with `K['⺼T']` gave Taiwan's form to the mainland's 骨 髓 滑 too;
   `hz_forms.py` now fails on it. A part paired in `_TW_PARTS` is swapped by
