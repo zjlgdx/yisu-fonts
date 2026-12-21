@@ -232,6 +232,12 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   two bars, 次's 二, 化's 撇, 呈's 撇, 寒's two dots side by side. It finds parts:
   fix the part, then look up each user that may be the other part (月 or 肉:
   朧 朐 刖 are 月 whatever their radical says).
+- **Before a shared part is redrawn, look up each character that uses it.** A
+  part in the code is a drawing two characters happened to share, not a claim
+  that both standards write it alike there: 叱 used 匕 and is written with a
+  撇 right through the 豎曲鉤, 訴's dot crosses the 豎 on the mainland only,
+  and 話 活 刮 share a drawing with 舌 but not its 干 (1.041). List the users,
+  set them beside the standard's viewer, and split off the ones that differ.
 - **A mainland part is its own list, and holds no Taiwan part.** `K['骨']`
   redrawn with `K['⺼T']` gave Taiwan's form to the mainland's 骨 髓 滑 too;
   `hz_forms.py` now fails on it. A part paired in `_TW_PARTS` is swapped by
