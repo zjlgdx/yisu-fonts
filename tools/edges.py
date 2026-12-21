@@ -18,6 +18,7 @@ cell wider in Yinni, so only this canvas tells.
 import argparse
 import sys
 from concurrent.futures import ProcessPoolExecutor
+import _memo
 import _repo
 
 ALL = [f'{s}-{w}' for s in ('yinni', 'huasha', 'louhen') for w in ('regular', 'bold')]
@@ -32,13 +33,18 @@ def check(job):
     style, weight = key.split('-')
     st = build.STYLES[style](bold=weight == 'bold')
     bad = []
+    memo = _memo.Memo('edges', [__file__], _repo.ROOT, _repo.ROOT)
     chars = [ch for ch in dict.fromkeys(chars) if ch in hanzi.C or ch in hanzi.ZHS] if chars is not None else list(hanzi.C)
     for ch in chars:
         # form 0 is Taiwan's or the shared drawing, 1 the mainland's own
         for form, table, mark in ((0, hanzi.C, ''), (1, hanzi.ZHS, '(S)')):
             if ch in table:
-                e = np.asarray(st.draw(ch, build.canvas(st, ch), form))
-                if e[:2].any() or e[-2:].any() or e[:, :2].any() or e[:, -2:].any():
+                cut = memo.get(key, ch, form, table[ch])
+                if cut is None:
+                    e = np.asarray(st.draw(ch, build.canvas(st, ch), form))
+                    cut = bool(e[:2].any() or e[-2:].any() or e[:, :2].any() or e[:, -2:].any())
+                    memo.put(cut, key, ch, form, table[ch])
+                if cut:
                     bad.append(ch + mark)
     return key, len(chars), ''.join(bad)
 

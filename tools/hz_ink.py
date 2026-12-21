@@ -49,6 +49,7 @@ import argparse
 import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+import _memo
 import _repo
 
 BASE = Path(__file__).with_name('hz_ink.tsv')
@@ -188,13 +189,29 @@ def survey(batch='', only=None, jobs=None):
     keys += [('S', ch) for ch, item in H.ZHS.items() if hz_gate.is_han(ch) and (only is None or ch in only)
              and (ch not in H.C or hanzi.flatten(item) != hanzi.flatten(H.C[ch]))]
     jobs = jobs or max(1, (os.cpu_count() or 2) - 2)
-    if len(keys) < 4:
-        return work((batch, keys))
-    n, out = min(len(keys), jobs * 8), {}
-    with ProcessPoolExecutor(min(jobs, n)) as ex:
-        for part in ex.map(work, [(batch, keys[i::n]) for i in range(n)]):
-            out.update(part)
-    return out
+    memo = _memo.Memo('ink', [__file__, hz_gate.__file__], _repo.ROOT, _repo.ROOT)
+    item = {(f, ch): (H.C, H.ZHS)[f == 'S'][ch] for f, ch in keys}
+    out, left = {}, []
+    for k in keys:
+        got = memo.get(*k, item[k])
+        if got is None:
+            left.append(k)
+        else:
+            n, *pairs = got
+            out[k] = (n, *({((a, b), (c, d)): tuple(v) for (a, b), (c, d), v in p} for p in pairs))
+
+    def take(part):
+        for k, (n, *pairs) in part.items():
+            memo.put([n, *([[p, q, v] for (p, q), v in at.items()] for at in pairs)], *k, item[k])
+        out.update(part)
+    if len(left) < 4:
+        take(work((batch, left)))
+    else:
+        n = min(len(left), jobs * 8)
+        with ProcessPoolExecutor(min(jobs, n)) as ex:
+            for part in ex.map(work, [(batch, left[i::n]) for i in range(n)]):
+                take(part)
+    return {k: out[k] for k in keys}
 
 
 def totals(pairs):
