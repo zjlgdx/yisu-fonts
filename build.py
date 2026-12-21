@@ -1130,12 +1130,13 @@ _CODE_MARK = None
 
 
 def code_mark():
-    """One hash of the drawing code and of potrace's version."""
+    """One hash of the drawing code and of potrace's version. The release number
+    draws nothing, so a new version keeps the outlines it did not change."""
     global _CODE_MARK
     if _CODE_MARK is None:
         h = hashlib.sha256()
         for name in CODE:
-            h.update(name.encode() + b'\0' + (HERE / name).read_bytes())
+            h.update(name.encode() + b'\0' + re.sub(rb'(?m)^VERSION = .*$', b'', (HERE / name).read_bytes()))
         h.update(subprocess.run(['potrace', '--version'], stdout=subprocess.PIPE).stdout)
         _CODE_MARK = h.hexdigest()
     return _CODE_MARK
