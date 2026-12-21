@@ -9,6 +9,7 @@ Taiwan and the mainland write differently (hanzi_strokes._TW_PARTS: 艹 as
 - a Simplified-only character uses no Taiwan part;
 - a character Taiwan writes holds no mainland part in its default drawing
   (獾 once took the mainland's 雚, so Traditional text got it too);
+- the mainland's part of a pair holds no Taiwan part itself;
 - no mainland form has a 艹 split in two, whoever drew it. The rules above know
   a part by its name, so a 十十 written out inside a list of strokes passed
   them (幕 慕 墓 暮 in 1.034).
@@ -98,6 +99,11 @@ def split_grass(v):
 
 
 bad, owed = [], []
+# The mainland's part of a pair must not hold Taiwan's part of another: 骨's lower
+# half once became Taiwan's ⺼ in both, and every mainland 骨 髓 滑 followed.
+for t, c in h._TW_PARTS:
+    if t in h.K and c in h.K and flatten(h._mainland(h.K[c])) != flatten(h.K[c]):
+        bad.append(f"the mainland's part {c} holds a Taiwan part")
 for ch, v in h.C.items():
     if not han(ch):
         continue
@@ -105,8 +111,10 @@ for ch, v in h.C.items():
     in_trad = ch in trad or ch not in simp
     if in_trad and mainland_parts(v, set()):
         bad.append(f"{ch} is Taiwan's too but draws the mainland's {' '.join(sorted(mainland_parts(v, set())))}")
-    # a draft's shared character has no ZHS form yet: it is listed below, not failed
-    if in_simp and (ch in h.ZHS or not a.batch) and split_grass(h.ZHS.get(ch, v)):
+    # a draft's shared character has no ZHS form yet: it is listed below, not failed.
+    # A Simplified-only one never will, so its drawing is the one to look at.
+    waiting = a.batch and in_trad and ch not in h.ZHS
+    if in_simp and not waiting and split_grass(h.ZHS.get(ch, v)):
         bad.append(f"{ch}'s mainland form has Taiwan's split 艹")
     mainland = flatten(h._mainland(v))
     if mainland == flatten(v):
