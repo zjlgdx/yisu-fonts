@@ -535,6 +535,27 @@ cache, so put such changes together in one release. On a machine that is
 also doing something else, cap the build with `YISU_JOBS=8` and `nice`,
 and run one heavy job at a time.
 
+### In a cloud session
+
+`tools/cloud_setup.sh` has set the session up: `.venv`, potrace, gitleaks and,
+where the environment allows www.unicode.org, `work/unihan`. Before changing
+anything run `hz_gate.py` and `hz_inside.py` on `main` as it is: both must
+pass, or the baselines don't hold on that machine and nothing measured there
+counts.
+
+- **Take what the gates and sheets can settle**: spacing, joins and closed
+  openings in the bold pens, parts off their axis. What a standard has to
+  settle (a stroke's kind, count or order, one script's form) stays on a Mac:
+  筆順學習網's frames are looked at in the built-in browser and never saved,
+  and a cloud session can only look at a page by saving a picture of it.
+- **Don't build the fonts there.** The hour's build is longer on four cores
+  than a background command may run. Push the branch: `fonts.yml` builds it.
+- **Cap the gates at the machine's cores** (`--jobs 4`), one at a time.
+- **The review on another vendor's model** needs a Mac's command lines. Say in
+  the pull request that it is still to do.
+- `gh pr` and `gh issue` don't work there; the session's GitHub tools and
+  `gh api` do.
+
 ## 2. Check the edges, then merge
 
 ```
@@ -571,6 +592,11 @@ percents but one decimal past 99.5, so it never shows 100%.
 .venv/bin/python tools/check_fonts.py  # versions, OTS, fontbakery, personal data
 ```
 
+GitHub Actions does the same three on every pull request that touches a
+drawing (`.github/workflows/fonts.yml`, a job for each family). It keeps the
+outlines between runs, so only the first build after a change to the drawing
+code draws every character.
+
 `check_fonts.py` fails on a stale font, an OTS failure, a fontbakery FAIL, or
 anything that looks personal (add your own name with `--private` or
 `YISU_PRIVATE`). The known results, explained in the README, are printed
@@ -599,6 +625,11 @@ built the fonts:
 ```
 tools/release.sh FIRST LAST ["the same fix line"]
 ```
+
+To release what Actions built from `main` instead of a build of your own, run
+`tools/fetch_build.sh` first: it replaces `out/` with them. All twelve files
+of a release come from one machine: potrace's curves differ by up to a unit or
+so between macOS and Linux, though the pixels under them are the same.
 
 It refuses unless main has this VERSION and every font in out/ says it, then
 makes the tag `vVERSION` with the fonts and their SHA-256.

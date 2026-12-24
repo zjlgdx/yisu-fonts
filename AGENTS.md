@@ -25,6 +25,8 @@ Releases 0.430 and 0.431 shipped a terminal build, Pinboard Typewriter NF CN, wh
 | `audit.py`, `proof.py`, `spacing.py`, `sheet.py` | Checks and proof sheets. `sheet.py docs/specimen.png` makes the README's specimen; `tools/readme_art.py` its logo and the three families' line of 《前赤壁賦》, light and dark. |
 | `outline.py`, `subset.py` | Letters for the Pinboard theme's board: SVG outlines, or WOFF2 subsets. |
 | `tools/` | A Chinese round from draft to release: what's left to draw (`hz_todo.py`), contact sheets (`hz_sheet.py`), the canvas-edge check (`edges.py`), every part beside a Kai font (`hz_beside.py`), merging a round (`merge_round.py`), the checks below in one go (`check_fonts.py`), the round's proof, the pull request and the release. `.claude/skills/hanzi-round` walks through them. |
+| `.github/workflows/fonts.yml` | Builds the three families on Linux and runs `audit.py` and `check_fonts.py`, on a pull request that touches a drawing and on `main`. `tools/fetch_build.sh` brings `main`'s fonts into `out/` for the release. |
+| `tools/cloud_setup.sh` | Sets up a Claude Code cloud session (run by `.claude/settings.json`; does nothing elsewhere). |
 | `work/` | Drafts: a round's batches, Unihan, proofs. Not committed. |
 | `out/` | Where the build writes the fonts. Not committed: each release attaches them (`.otf` and `.woff2`) on GitHub Releases. |
 

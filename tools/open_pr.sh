@@ -38,4 +38,5 @@ body="Rows ${FIRST}–${LAST} of \`hanzi_order.tsv\`, in Yisu Yinni, Huasha and 
 Closes #${ISSUE}
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-gh pr create --base main --head "$BR" --title "Chinese rows ${FIRST}–${LAST} (${V})" --body "$body"
+# by REST: a Claude cloud session's GitHub proxy turns gh pr create (GraphQL) away
+gh api repos/zjlgdx/yisu-fonts/pulls -f base=main -f head="$BR" -f title="Chinese rows ${FIRST}–${LAST} (${V})" -f body="$body" --jq .html_url
