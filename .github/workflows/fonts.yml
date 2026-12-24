@@ -1,0 +1,118 @@
+# Builds the three families on Linux and runs the checks before a pull request.
+#
+# A pull request that touches a drawing gets its fonts and checks here; a push
+# to main builds the ones to release (tools/fetch_build.sh brings them back).
+# One release is built on one system: the pens draw the same pixels on macOS
+# and Linux, but potrace's curves through them differ by up to a unit or so.
+name: fonts
+
+on:
+  push:
+    branches: [main]
+    paths: &fonts
+      - '*.py'
+      - 'tools/*.py'
+      - 'tools/*.tsv'
+      - 'hanzi_order.tsv'
+      - 'moe_4808.tsv'
+      - 'requirements.txt'
+      - '.github/workflows/fonts.yml'
+  pull_request:
+    paths: *fonts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# named, bash runs with pipefail: a check that fails before `| tee` fails the step
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: fonts-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [huasha, louhen, yinni]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends potrace
+          python -m venv .venv
+          .venv/bin/pip install -q --only-binary=:all: -r requirements.txt
+      # Outlines drawn before, each under a hash of all that draws it, so a
+      # change to a few characters draws only those (build.py's glyph cache).
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/cache
+          key: glyphs-${{ matrix.family }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: glyphs-${{ matrix.family }}-
+      - name: Build
+        run: |
+          mkdir -p out
+          .venv/bin/python -u build.py ${{ matrix.family }} 2>&1 | tee "out/build-${{ matrix.family }}.log"
+          if grep "cut off" "out/build-${{ matrix.family }}.log"; then exit 1; fi
+      - name: The kept outlines are what the pens draw
+        run: .venv/bin/python tools/hz_cache.py --only ${{ matrix.family }} --jobs 2
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: work/cache
+          key: glyphs-${{ matrix.family }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: family-${{ matrix.family }}
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
+
+  check:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends potrace
+          python -m venv .venv
+          .venv/bin/pip install -q --only-binary=:all: -r requirements.txt
+          bash tools/unihan.sh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: family-*
+          merge-multiple: true
+          path: out
+      - name: audit.py
+        run: .venv/bin/python audit.py | tee out/audit.txt
+      - name: tools/check_fonts.py
+        run: .venv/bin/python -u tools/check_fonts.py | tee out/check.txt
+      - name: Sums
+        run: cd out && sha256sum -- *.otf *.woff2 | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: yisu-fonts
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
