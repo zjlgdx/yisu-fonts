@@ -19,6 +19,9 @@ The checks before a pull request, on the built fonts in OUT_DIR (default out/):
 - the contact check still tells a touch from a gap (tools/hz_touch.py
   --selftest; the check itself compares with an older commit: run it on what
   a change touched)
+- the blot check still tells ink twice as thick from a stroke, and the list of
+  changed forms a stroke of another kind (tools/hz_blots.py and
+  tools/hz_diff.py, their --selftest)
 - the ink gate still tells a join from a clear pair (tools/hz_ink.py
   --selftest; its survey of every form in the bold pens takes half an hour on
   all cores, so a change runs it with --chars on what it touched);
@@ -183,6 +186,11 @@ if subprocess.run([sys.executable, str(Path(__file__).parent / 'hz_ink.py'), '--
 print('== contacts in the bold pens (tools/hz_touch.py --selftest)', flush=True)
 if subprocess.run([sys.executable, str(Path(__file__).parent / 'hz_touch.py'), '--selftest']).returncode:
     bad.append('the contact check missed a seeded contact')
+
+print('== blots in the bold pens, and kinds of strokes (tools/hz_blots.py and hz_diff.py --selftest)', flush=True)
+for tool, what in (('hz_blots.py', 'the blot check missed a seeded blot'), ('hz_diff.py', 'the list of changes missed a seeded stroke')):
+    if subprocess.run([sys.executable, str(Path(__file__).parent / tool), '--selftest']).returncode:
+        bad.append(what)
 
 print('== ' + ('FAILED: ' + '; '.join(bad) if bad else 'all passed'))
 sys.exit(1 if bad else 0)
