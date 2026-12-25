@@ -22,8 +22,11 @@ from one to the other (the pens blur the drawing before they cut it, so two
 marks can close up though neither reaches the other). When that takes a third
 stroke's help, as in the corners where two bars cross an upright, the pair is
 said to close up with help: that is a step before touching, and a pair that
-goes from one to the other is reported again. Strokes that meet only under a
-third one's ink don't count, since nothing of it shows.
+goes from one to the other is reported again. So is a pair that touched and
+now shuts in one more opening, as when 鸟's hook comes down on the stroke it
+hangs from; not in 印泥, whose worn edges open and shut openings with every
+move, so look there too. Strokes that meet only under a third one's ink don't count, since
+nothing of it shows.
 
 Many contacts are right: a stroke meets the one it springs from, a dot rests
 on 宀's roof. The tool can't tell those from a fault, so look at each on its
@@ -31,14 +34,13 @@ hz_diff sheet, beside another character with the same part, and name the form
 in --looked once it is right (短 for Taiwan's form, 短(S) for the mainland's).
 The number after a pair is the size of the contact in pixels, half a grid unit
 each: a few are a hairline. 印泥's worn edges bring small contacts and part
-others with every move. Strokes that touched before are not looked at again,
-however much more they do.
+others with every move. More ink where two strokes touched before is not
+reported.
 
 It checks REF out beside this tree and picks the forms by their strokes, as
-hz_holes.py does. A form with another number of strokes, or where the way from
-one stroke to another has turned about, as when two trade places in the list,
-can't be compared pair by pair: it fails until --looked names it. A form new
-since REF is listed.
+hz_holes.py does. A form with another number of strokes, or where two strokes
+seem to have traded places in the list (reordered()), can't be compared pair
+by pair: it fails until --looked names it. A form new since REF is listed.
 """
 import argparse
 import json
@@ -55,10 +57,15 @@ import hz_holes
 
 ROOT = hz_holes.ROOT
 STYLES = ('yinni', 'huasha', 'louhen')
+SLIT = 100       # pixels: a white region this large, 25 square grid units, is an opening
+HOW = 'touch', 'close up with help', 'shut in another opening'
+APART = 40       # grid units: strokes whose middles are nearer than this have no order to keep
 
 
-def pieces(ink, marks, np):
-    """[(marks, pixels)] for every piece of ink, corners joined: the `marks` (a bit for each stroke) found on it, or'd."""
+def pieces(ink, marks, np, corners=True):
+    """[(marks, pixels)] for every piece of ink: the `marks` (a bit for each stroke) found on it, or'd. Ink that
+    meets at a corner is one piece; for white, which ink's corners part, say corners=False."""
+    gap = 0 if corners else 1
     edge = np.diff(np.pad(ink, ((0, 0), (1, 1))).astype(np.int8), axis=1)
     rows, starts = np.nonzero(edge == 1)
     ends = np.nonzero(edge == -1)[1]
@@ -74,10 +81,10 @@ def pieces(ink, marks, np):
         return i
     above = 0           # the first run of the row above that can still touch
     for i, (y, a, b) in enumerate(runs):
-        while runs[above][0] < y - 1 or (runs[above][0] == y - 1 and runs[above][2] < a):
+        while runs[above][0] < y - 1 or (runs[above][0] == y - 1 and runs[above][2] < a + gap):
             above += 1
         k = above
-        while runs[k][0] == y - 1 and runs[k][1] <= b:
+        while runs[k][0] == y - 1 and runs[k][1] <= b - gap:
             r, q = root(k), root(i)
             if r != q:
                 parent[q] = r
@@ -141,8 +148,18 @@ def bits(mark):
     return [k for k in range(mark.bit_length()) if mark >> k & 1]
 
 
-def met(picture, n, np):
-    """{(i, j): (pixels, helped)} for the strokes of 0..n-1 that touch, `helped` when they do only with others' ink."""
+def shut(ink, least, np):
+    """How many white regions of `least` pixels or more the ink closes in."""
+    rows, cols = np.flatnonzero(ink.any(1)), np.flatnonzero(ink.any(0))
+    white = np.pad(~ink[rows[0]:rows[-1] + 1, cols[0]:cols[-1] + 1], 1, constant_values=True)
+    outside = np.zeros(white.shape, np.uint8)
+    outside[0, 0] = 1
+    return sum(1 for m, size in pieces(white, outside, np, corners=False) if not m and size >= least)
+
+
+def met(picture, n, np, count=True):
+    """{(i, j): (pixels, helped, openings)} for the strokes of 0..n-1 that touch: `helped` when they do only with
+    others' ink, and how many openings the two shut in (0 unless `count`)."""
     if n > 63:
         raise ValueError(f'a form of {n} strokes: the marks hold 63')
     whole = picture(range(n))
@@ -169,10 +186,12 @@ def met(picture, n, np):
                 # not under a third stroke's ink; a pixel they share counts once
                 if set(here) <= {i, j} and (i < j or j not in here):
                     touch[min(i, j), max(i, j)] = touch.get((min(i, j), max(i, j)), 0) + size
-    out = {pq: (size, False) for pq, size in touch.items()}
+    between = whole & (alone == 0)
+    openings = lambda i, j: shut((alone & np.uint64(1 << i | 1 << j) != 0) | between, SLIT, np) if count else 0
+    out = {(i, j): (size, False, openings(i, j)) for (i, j), size in touch.items()}
     # ink that no stroke has alone, and the strokes each piece of it runs between
     bridges = {}
-    for mark, size in pieces(whole & (alone == 0), beside, np):
+    for mark, size in pieces(between, beside, np):
         ends = bits(mark)
         for a, i in enumerate(ends):
             for j in ends[a + 1:]:
@@ -180,7 +199,22 @@ def met(picture, n, np):
                     bridges[i, j] = bridges.get((i, j), 0) + size
     for (i, j), size in bridges.items():
         both = np.uint64(1 << i | 1 << j)
-        out[i, j] = size, not any(m == int(both) for m, _ in pieces(picture([i, j])[box], alone & both, np))
+        out[i, j] = size, not any(m == int(both) for m, _ in pieces(picture([i, j])[box], alone & both, np)), openings(i, j)
+    return out
+
+
+def points(d):
+    """The points a path names, control points and all, relative ones (a dot's `l2 8`) added up."""
+    out, now, command = [], (0.0, 0.0), 'M'
+    for word, x, y in re.findall(r'([A-Za-z])|(-?\d+\.?\d*)[ ,]*(-?\d+\.?\d*)', d):
+        if word:
+            command, start = word, now
+        else:
+            x, y = float(x), float(y)
+            now = (start[0] + x, start[1] + y) if command.islower() else (x, y)
+            out.append(now)
+            if command == 'l':
+                start = now
     return out
 
 
@@ -189,15 +223,15 @@ def shapes(strokes):
     height, and which way it slants."""
     out = []
     for _, d in strokes:
-        v = [float(x) for x in re.findall(r'-?\d+\.?\d*', d)]
-        w, h = v[-2] - v[0], v[-1] - v[1]
-        out.append([round(x) for x in (sum(v[::2]) / len(v[::2]), sum(v[1::2]) / len(v[1::2]), abs(w), abs(h),
+        at = points(d)
+        w, h = at[-1][0] - at[0][0], at[-1][1] - at[0][1]
+        out.append([round(v) for v in (sum(x for x, _ in at) / len(at), sum(y for _, y in at) / len(at), abs(w), abs(h),
                                        w * h / (w * w + h * h or 1) ** .5)])
     return out
 
 
 def contacts(ch, item, form):
-    """[kinds, shapes(), {pen: {'4-11': [pixels, helped]}}] for the strokes that touch, numbered from 1."""
+    """[kinds, shapes(), {pen: {'4-11': [pixels, helped, openings]}}] for the strokes that touch, numbered from 1."""
     import numpy as np
     import build
     import hanzi
@@ -205,7 +239,7 @@ def contacts(ch, item, form):
     noise, out = once(build.noise), {}
     for key in STYLES:
         picture = painter(build.STYLES[key](bold=True), ch, form, noise, np)
-        out[key] = {f'{i + 1}-{j + 1}': list(v) for (i, j), v in sorted(met(picture, len(strokes), np).items())}
+        out[key] = {f'{i + 1}-{j + 1}': list(v) for (i, j), v in sorted(met(picture, len(strokes), np, key != 'yinni').items())}
     return [''.join(k for k, _ in strokes), shapes(strokes), out]
 
 
@@ -250,22 +284,33 @@ def _run(job):
 
 
 def reordered(was, now):
-    """Whether two strokes may have traded places in the list, from their shapes(): one is where another was, or
-    the way from one to the other points back on itself."""
+    """Whether two strokes may have traded places in the list, from their shapes(): one is just where and how
+    another was, or the way from one to the other points back on itself, in their middles alone or in all."""
     if any(a != b and a in was for a, b in zip(now, was)):
         return True
-    lead = lambda at, i, j: [a - b for a, b in zip(at[i], at[j])]
-    return any(sum(a * b for a, b in zip(lead(was, i, j), lead(now, i, j))) < 0
-               for i in range(len(was)) for j in range(i + 1, len(was)))
+    for i in range(len(was)):
+        for j in range(i + 1, len(was)):
+            a, b = ([p - q for p, q in zip(at[i], at[j])] for at in (was, now))
+            way = [p * q for p, q in zip(a, b)]
+            clear = min(a[0] ** 2 + a[1] ** 2, b[0] ** 2 + b[1] ** 2) >= APART ** 2
+            if sum(way) < 0 or (clear and way[0] + way[1] < 0):
+                return True
+    return False
 
 
 def compare(was, now):
-    """([(pen, pair, pixels, helped)] touching now and not before, or before only with help; how many pairs parted),
-    or None when the strokes can't be followed by number."""
+    """([(pen, pair, pixels, how)] that is new, `how` one of HOW; how many pairs parted), or None when the strokes
+    can't be followed by number."""
     if len(was[1]) != len(now[1]) or reordered(was[1], now[1]):
         return None
-    new = [(pen, pair, size, helped) for pen in STYLES for pair, (size, helped) in now[2][pen].items()
-           if pair not in was[2][pen] or (was[2][pen][pair][1] and not helped)]
+    new = []
+    for pen in STYLES:
+        for pair, (size, helped, openings) in now[2][pen].items():
+            _, before, had = was[2][pen].get(pair, (0, None, 0))
+            if before is None or (before and not helped):
+                new.append((pen, pair, size, HOW[helped]))
+            elif openings > had:
+                new.append((pen, pair, size, HOW[2]))
     return new, sum(1 for pen in STYLES for pair in was[2][pen] if pair not in now[2][pen])
 
 
@@ -300,6 +345,9 @@ def selftest():
     check('a corner and a pixel apart', held('a...', '..b.'), [1, 2])
     check('joined the long way round', held('#####', '#...#', 'a...b'), [3])
     check('two arms that meet below', held('a.#.b', '#.#.#', '#####'), [3])
+    check('openings: a ring shut at its corners, one open, one too small',
+          [shut(np.array([[c == '#' for c in r] for r in rows]), 2, np) for rows in
+           (('.##.', '#..#', '.##.'), ('.##.', '#...', '.##.'), ('###', '#.#', '###'))], [1, 0, 0])
 
     # what is saved while drawing changes no pixel
     fonts = {key: build.STYLES[key](bold=True) for key in STYLES}
@@ -319,7 +367,7 @@ def selftest():
         for key in STYLES:
             picture, whole = painter(fonts[key], ch, form, once(build.noise), np), drawn[key, ch, form][1]
             alone = [picture([k]) for k in range(0, n, 1 if form else 6)]
-            check(f'{ch} {key}: all its strokes are the build\'s picture, and each has ink, inside it',
+            check(f'{ch} {key}: all its strokes are the build\'s picture, and {len(alone)} drawn alone have ink, inside it',
                   [bool((picture(range(n)) == whole).all()), all(m.any() and not (m & ~whole).any() for m in alone)], [True, True])
 
     def touching(key, *paths, helped=False):
@@ -327,6 +375,16 @@ def selftest():
         with patch.dict(hanzi.C, {'二': [('E', d) for d in paths]}):
             got = met(painter(fonts[key], '二', 0, once(build.noise), np), len(paths), np)
         return sorted(f'{i + 1}-{j + 1}' for (i, j), v in got.items() if v[1] == helped)
+
+    # 鸟's hook, 35 lower: strokes 2 and 4 touch at the left already, and shut in an opening at the right
+    birds = []
+    for hook in ('M240 100 L760 100 L760 480 L680 450', 'M240 100 L760 100 L760 515 L680 485'):
+        item = hanzi.flatten(hanzi.C['鸟'])
+        item[1] = item[1][0], hook
+        with patch.dict(hanzi.C, {'鸟': item}):
+            birds.append(contacts('鸟', item, 0))
+    check('鸟, its hook come down on the stroke it hangs from', sorted({(pen, pair, how) for pen, pair, _, how in compare(*birds)[0] if pair == '2-4'}),
+          [('huasha', '2-4', HOW[2]), ('louhen', '2-4', HOW[2])])
 
     def upright(x, y=150, z=850):
         return f'M{x} {y} L{x} {z}'
@@ -376,31 +434,38 @@ def selftest():
           [reordered(shapes([bar, low]), shapes(now)) for now in ([bar, falling], [falling, bar])], [False, True])
     cross, slants = [('E', 'M100 500 L900 500'), ('E', 'M500 100 L500 900')], [('P', 'M800 100 L200 900'), ('N', 'M200 100 L800 900')]
     check('two strokes that cross in the middle, traded: 十, 乂', [reordered(shapes(x), shapes(x[::-1])) for x in (cross, slants)], [True] * 2)
+    check('the same, and moved a little', [reordered(shapes(x), [[v + 9 for v in at] for at in shapes(x[::-1])]) for x in (cross, slants)], [True] * 2)
 
+    long, short, post = ('E', 'M275 410 L725 410'), ('E', 'M316 490 L684 490'), ('E', 'M775 200 L775 700')
+    check('two bars traded, and their lengths with them',
+          reordered(shapes([long, short, post]), shapes([('E', 'M275 500 L725 500'), ('E', 'M316 420 L684 420'), post])), True)
+    check('a dot with a relative end', shapes([('D', 'M498 830 l2 8'), ('D', 'M498 830 L500 838')])[0], [499, 834, 2, 8, 2])
     ring = [[x, y, 100, 0, 0] for x, y in ((500, 100), (780, 220), (900, 500), (780, 780), (500, 900), (220, 780), (100, 500), (220, 220))]
     check('eight strokes in a ring, each listed as the next', reordered(ring, ring[1:] + ring[:1]), True)
     check('two strokes traded and moved a little', reordered(ring[:2], [[v + 9 for v in at] for at in ring[1::-1]]), True)
 
     def form(*at, **pairs):
         return ['E' * len(at), [[x, y, 100, 0, 0] for x, y in at],
-                {pen: {k: v if isinstance(v, list) else [v, False] for k, v in pairs.get(pen, {}).items()} for pen in STYLES}]
+                {pen: {k: v if isinstance(v, list) else [v, False, 1] for k, v in pairs.get(pen, {}).items()} for pen in STYLES}]
     spots = (0, 0), (0, 200), (300, 0), (300, 200)
     was = form(*spots, huasha={'1-2': 90}, louhen={'1-2': 80, '3-4': 5})
     moved = [(x + 400, y - 150) for x, y in spots]
     for label, now, want in (
             ('the same', was, ([], 0)),
-            ('one pair parts and another closes', form(*spots, huasha={'2-3': 4}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '2-3', 4, False)], 1)),
-            ('a contact in one pen more', form(*spots, huasha={'1-2': 90, '3-4': 5}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '3-4', 5, False)], 0)),
+            ('one pair parts and another closes', form(*spots, huasha={'2-3': 4}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '2-3', 4, HOW[0])], 1)),
+            ('a contact in one pen more', form(*spots, huasha={'1-2': 90, '3-4': 5}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '3-4', 5, HOW[0])], 0)),
             ('more ink where they touched', form(*spots, huasha={'1-2': 300}, louhen={'1-2': 80, '3-4': 5}), ([], 0)),
-            ('a pair closes up with help', form(*spots, huasha={'1-2': 90, '3-4': [5, True]}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '3-4', 5, True)], 0)),
-            ('a pair needs help where it touched', form(*spots, huasha={'1-2': [9, True]}, louhen={'1-2': 80, '3-4': 5}), ([], 0)),
+            ('a pair closes up with help', form(*spots, huasha={'1-2': 90, '3-4': [5, True, 1]}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '3-4', 5, HOW[1])], 0)),
+            ('a pair needs help where it touched', form(*spots, huasha={'1-2': [9, True, 1]}, louhen={'1-2': 80, '3-4': 5}), ([], 0)),
+            ('a pair shuts in another opening', form(*spots, huasha={'1-2': [90, False, 2]}, louhen={'1-2': 80, '3-4': 5}), ([('huasha', '1-2', 90, HOW[2])], 0)),
+            ('a pair shuts in one less', form(*spots, huasha={'1-2': [90, False, 0]}, louhen={'1-2': 80, '3-4': 5}), ([], 0)),
             ('all moved together', form(*moved, huasha={'1-2': 90}, louhen={'1-2': 80, '3-4': 5}), ([], 0)),
             ('a stroke more', form(*spots, (600, 0)), None),
             ('two strokes of a kind that traded places', form(spots[1], spots[0], *spots[2:], huasha={'1-2': 90}, louhen={'1-2': 80, '3-4': 5}), None),
             ('two parts that traded places', form(*spots[2:], *spots[:2], huasha={'1-2': 90}, louhen={'1-2': 80, '3-4': 5}), None)):
         check(f'verdict, {label}', compare(was, now), want)
-    check('verdict, a pair that closed up with help touches', compare(form(*spots, huasha={'1-2': [9, True]}), form(*spots, huasha={'1-2': 9})),
-          ([('huasha', '1-2', 9, False)], 0))
+    check('verdict, a pair that closed up with help touches', compare(form(*spots, huasha={'1-2': [9, True, 1]}), form(*spots, huasha={'1-2': 9})),
+          ([('huasha', '1-2', 9, HOW[0])], 0))
     return bad
 
 
@@ -428,7 +493,7 @@ def main():
             ap.error(f'--where names forms this tree doesn\'t draw: {"".join(unknown)}')
         for k, (kinds, _, pens) in measured(ROOT, [(f, ch) for ch in a.where for f in 'CS'], a.jobs, have).items():
             for pen, pairs in pens.items():
-                print(f'{k} {pen}:', '; '.join(f'{told(kinds, p)}: {size}{" with help" if helped else ""}' for p, (size, helped) in pairs.items()) or 'none')
+                print(f'{k} {pen}:', '; '.join(f'{told(kinds, p)}: {size}{" with help" if helped else ""}' for p, (size, helped, _) in pairs.items()) or 'none')
         return
     if not a.ref:
         ap.error('give REF, --where or --selftest')
@@ -456,9 +521,8 @@ def main():
         parted += got[1]
         if got[0]:
             (looked if shown in waived else bad).append(shown)
-        for pen, pair, size, helped in got[0]:
-            print(f'  {shown} {pen} bold: strokes {told(now_[f + ch][0], pair)} '
-                  f'{"close up with help" if helped else "touch"} now, {size} pixels')
+        for pen, pair, size, how in got[0]:
+            print(f'  {shown} {pen} bold: strokes {told(now_[f + ch][0], pair)} {how} now, {size} pixels')
     print(f'measured {len(keys)} forms changed since {a.ref} in the three bold pens; {parted} pairs of strokes parted')
     if code and not named:
         print(f'FAIL the drawing code changed since {a.ref} ({", ".join(code)}), which changes forms without '
