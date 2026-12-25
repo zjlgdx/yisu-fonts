@@ -322,6 +322,7 @@ and whole classes shipped: 思 on 虍's 七 in 慮 for two hundred versions, 又
 - [ ] tools/edges.py --chars "$(cat OUT.txt)"   cut: none, six fonts, both scripts' forms
 - [ ] tools/hz_ink.py --chars "$(cat OUT.txt)"   "no form joins more" in the three bold pens; it fails on an empty list
 - [ ] tools/hz_holes.py origin/main   "no part closed its openings" in the three bold pens (after a change to the pens, name forms with --chars)
+- [ ] tools/hz_touch.py origin/main   "no strokes touch that did not", or each one looked at on its sheet and named in --looked
 - [ ] the sheets reviewed by an agent that did not make the change
 - [ ] the whole change reviewed on another vendor's model; and the tools too,
       if a tool changed ("Having the checks reviewed", below)
@@ -346,6 +347,15 @@ and whole classes shipped: 思 on 虍's 七 in 慮 for two hundred versions, 又
   part alone, in its place and pen, and fails when an opening of 300 cells is
   lost or a part's openings lose a third of their area. To make room, move
   the neighbour before shrinking the part.
+- **Follow the strokes, not the pieces.** Counting a form's pieces of ink
+  hides a stroke that closes behind one that opens, and `hz_ink.py` forgives a
+  pair of parts that had ink between it before. 1.045 to 1.047 passed every
+  gate with 窮's 身 and 寶's 缶 closing up and hairline contacts in mainland 蜓,
+  籮, 篳 and 箧. `hz_touch.py REF` numbers the strokes and says which two touch
+  in a bold pen now and did not. Many are right (a stroke on the one it springs
+  from, a dot on 宀's roof): compare with a character nobody touched that has
+  the same part, then name the form in `--looked` (`短(S)` for the
+  mainland's), and say why in the pull request.
 - **Ink is a third gate.** `hz_gate.py` measures centre lines; two parts 40
   apart pass it and the bold pens still draw them as one mark. 0.995 and
   0.996 each had a review panel find this after the gate passed (堯's three
@@ -521,7 +531,7 @@ which one runs through, where it starts, hook or none.
 
 ### Keeping the checks quick
 
-`hz_ink`, `hz_holes` and `edges` keep what they measured in
+`hz_ink`, `hz_holes`, `hz_touch` and `edges` keep what they measured in
 `work/cache/measure`, under a hash of the drawing code, the tool and the
 form (`YISU_NO_CACHE=1` measures all again). In a new worktree copy
 `work/cache` first (`cp -cR`), and run the gates side by side with
