@@ -126,7 +126,7 @@ for ch, v in h.C.items():
             owed.append(ch)
         elif ch not in h.ZHS:
             bad.append(f'{ch} is shared and has a Taiwan part, but no ZHS form')
-        elif flatten(h.ZHS[ch]) != mainland:
+        elif flatten(h.ZHS[ch]) != mainland and not (ch in h.ZHS_ORDER and sorted(flatten(h.ZHS[ch])) == sorted(mainland)):
             bad.append(f"{ch}'s ZHS form is not its drawing with the mainland's parts")
 print(f'  {len(bad)} problems' + (': ' + '; '.join(bad) if bad else ''))
 if owed:

@@ -268,6 +268,18 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   measures improved. `hz_diff.py REF` now fails when a form is drawn in fewer
   strokes than before, or more; check the count against the standard, and
   `--recounted 字` names one that is right.
+- **A stroke can turn into another one and the count stays.** 藝 lost 云's
+  撇折 to a 撇 in 1.048, and nothing that counts or measures saw it. `hz_diff.py
+  REF` fails too when a stroke's kind changes (`--rekinded` names the form,
+  `字(S)` for the mainland's own), when two of one kind trade places, as 青's 豎
+  and third 橫 did (`--reordered`), and when a form is gone (`--gone`). Look the
+  form up first.
+- **Two strokes that always touched can still be one black bar.** 青's third
+  橫 on 月's top is no new contact and closes no opening. `hz_blots.py REF`
+  fails when a thick place in a bold pen grew, or a new one came where there was
+  none, though the form's total fell: 竊's 卜 met the box under it as larger ones
+  went away. `--rows 2800` lists the largest in the commonest rows, `--where` says
+  where they are.
 - **Cut the next release's branch from the final commit.** Squashing 1.033
   after 1.034 had been cut from it made the merge conflict all over.
 - **The same strokes can still be the wrong form.** 木 under a part ends in a
@@ -323,6 +335,7 @@ and whole classes shipped: 思 on 虍's 七 in 慮 for two hundred versions, 又
 - [ ] tools/hz_ink.py --chars "$(cat OUT.txt)"   "no form joins more" in the three bold pens; it fails on an empty list
 - [ ] tools/hz_holes.py origin/main   "no part closed its openings" in the three bold pens (after a change to the pens, name forms with --chars)
 - [ ] tools/hz_touch.py origin/main   "no strokes touch that did not", or each one looked at on its sheet and named in --looked
+- [ ] tools/hz_blots.py origin/main   "no blot grew" in the three bold pens, or each one looked at and named in --looked
 - [ ] the sheets reviewed by an agent that did not make the change
 - [ ] the whole change reviewed on another vendor's model; and the tools too,
       if a tool changed ("Having the checks reviewed", below)
@@ -531,7 +544,7 @@ which one runs through, where it starts, hook or none.
 
 ### Keeping the checks quick
 
-`hz_ink`, `hz_holes`, `hz_touch` and `edges` keep what they measured in
+`hz_ink`, `hz_holes`, `hz_touch`, `hz_blots` and `edges` keep what they measured in
 `work/cache/measure`, under a hash of the drawing code, the tool and the
 form (`YISU_NO_CACHE=1` measures all again). In a new worktree copy
 `work/cache` first (`cp -cR`), and run the gates side by side with
