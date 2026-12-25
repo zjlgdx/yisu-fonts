@@ -16,13 +16,18 @@ Each form is drawn whole in each bold pen, blurred and cut as the build does,
 and made a quarter the size. Layers are taken off the ink all round, a square
 and a cross in turn, and what is left once more than DEEP times the half width
 of a plain stroke is gone is the blot: its size is counted in spots (a pixel of
-the small picture). The half width is that of 十 川 干 in the same pen.
+the small picture). The half width is that of 十 川 干 in the same pen. Spots that
+touch are one patch.
 
 Where 木 and 禾 gather their 撇 and 捺 at the 豎 (林 程 税) the ink is as thick and
 is right, so a size alone fails nothing: only growth does. Over 1,000 spots can
 be seen at text size, and under SEEN it is mostly a join as it should be, so a
-form fails when, in some pen, its blot is SEEN or more now and more than NOISE
-larger than at REF. One that grew and is still under SEEN is listed, not failed.
+form fails when, in some pen, a patch is SEEN or more now and more than NOISE
+larger than the largest at REF with its middle near the same place (NEAR of the
+form's size). So a patch where there was none fails though another went away:
+竊's, where 卜 met the box, came as larger ones left. All the form's patches
+together are a second figure, printed where a form is named; a total that grew
+with no such patch is listed, not failed.
 A form new since REF is listed; a mainland form that REF did not draw apart is compared
 with the default form there, which stood for both.
 """
@@ -44,6 +49,7 @@ STYLES = ('yinni', 'huasha', 'louhen')
 DEEP = 1.45      # times a plain stroke's half width: ink that lies deeper is a blot
 SEEN = 300       # spots: a smaller blot is mostly a join as it should be
 NOISE = 20       # spots: 印泥's worn edges change this much with any move
+NEAR = 0.08      # of the form's width and height: patches whose middles are nearer are the same one
 
 
 def depth(ink):
@@ -87,12 +93,39 @@ def half(st):
 
 
 def blot(st, ch, form, h):
-    """Spots of ink deeper than DEEP times `h`, the half width of a plain stroke."""
-    return int((depth(small(st, ch, form)) > DEEP * h).sum())
+    """[spots, % across, % down] of each patch of ink deeper than DEEP times `h`, the half width of a plain stroke,
+    the largest first."""
+    return patches(depth(small(st, ch, form)) > DEEP * h)
+
+
+def patches(deep):
+    import numpy as np
+    high, wide = deep.shape
+    left, out = deep.copy(), []
+    while left.any():
+        at = np.unravel_index(int(left.argmax()), left.shape)
+        one = np.zeros_like(left)
+        one[at] = True
+        while True:                 # grown by a spot all round, inside the ink, until nothing is added
+            y, x = np.nonzero(one)
+            t, b, l, r = max(y.min() - 1, 0), y.max() + 2, max(x.min() - 1, 0), x.max() + 2
+            a = np.pad(one[t:b, l:r], 1)
+            a = a[:-2] | a[1:-1] | a[2:]
+            a = (a[:, :-2] | a[:, 1:-1] | a[:, 2:]) & left[t:b, l:r]
+            if a.sum() == len(y):
+                break
+            one[t:b, l:r] = a
+        out.append([len(y), round(100 * float(x.mean()) / wide, 1), round(100 * float(y.mean()) / high, 1)])
+        left &= ~one
+    return sorted(out, reverse=True)
+
+
+def total(spots):
+    return sum(n for n, _, _ in spots)
 
 
 def measure(keys):
-    """{'C青': [spots per pen]} for (form, char) keys, in the tree at the cwd."""
+    """{'C青': [blot() per pen]} for (form, char) keys, in the tree at the cwd."""
     sys.path[:0] = [os.getcwd()]
     import build
     import hanzi_strokes as H
@@ -132,8 +165,20 @@ def _run(job):
 
 
 def grew(was, now):
-    """[(pen, before, after)] where the blot is larger now, by more than the pen's own noise."""
-    return [(pen, a, b) for pen, a, b in zip(STYLES, was, now) if b > a + NOISE]
+    """[(pen, before, after, % across, % down)] for each patch larger now than the largest near its place, by more than
+    the pen's own noise."""
+    out = []
+    for pen, a, b in zip(STYLES, was, now):
+        for n, x, y in b:
+            before = max((m for m, u, v in a if (u - x) ** 2 + (v - y) ** 2 <= (100 * NEAR) ** 2), default=0)
+            if n > before + NOISE:
+                out.append((pen, before, n, x, y))
+    return out
+
+
+def more(was, now):
+    """[(pen, before, after)] where all the patches together are larger."""
+    return [(pen, total(a), total(b)) for pen, a, b in zip(STYLES, was, now) if total(b) > total(a) + NOISE]
 
 
 def shown(k):
@@ -163,7 +208,7 @@ def selftest():
     two = hanzi.C['二']
     bar = lambda y: f'M150 {y} L850 {y}'
     upright = lambda x: f'M{x} 150 L{x} 850'
-    told = lambda v: ['blot' if n >= SEEN else 'none' for n in v]
+    told = lambda v: ['blot' if total(n) >= SEEN else 'none' for n in v]
     check('one bar', told(spots(bar(500))), ['none'] * 3)
     check('two bars well apart', told(spots(bar(300), bar(700))), ['none'] * 3)
     # as far apart as makes one of them, twice as thick, in each pen: 畫沙's strokes are the thinnest
@@ -176,11 +221,18 @@ def selftest():
     with patch.dict(hanzi.C, {'二': hanzi.C['十']}), patch.dict(hanzi.ZHS, {'二': [('E', bar(480)), ('E', bar(550))]}):
         check('畫沙, the mainland\'s form, not Taiwan\'s', told(blot(fonts[1], '二', f, plain[1]) for f in (0, 1)), ['none', 'blot'])
     for label, was, now, want in (
-            ('the same', [0, 400, 0], [0, 400, 0], []),
-            ('grown in one pen', [0, 400, 0], [0, 900, 0], [('huasha', 400, 900)]),
-            ('a little, as the worn edges do', [500, 0, 0], [515, 0, 0], []),
-            ('smaller in one, larger in another', [0, 900, 0], [0, 300, 400], [('louhen', 0, 400)])):
+            ('the same', [[], [[400, 50, 50]], []], [[], [[400, 52, 47]], []], []),
+            ('grown in one pen', [[], [[400, 50, 50]], []], [[], [[900, 50, 50]], []], [('huasha', 400, 900, 50, 50)]),
+            ('a little, as the worn edges do', [[[500, 50, 50]], [], []], [[[515, 50, 50]], [], []], []),
+            ('smaller in one, larger in another', [[], [[900, 50, 50]], []], [[], [[300, 50, 50]], [[400, 20, 20]]], [('louhen', 0, 400, 20, 20)]),
+            ('one blot swapped for another, and less in all, as in 竊', [[], [[541, 60, 30], [375, 30, 70]], []], [[], [[375, 81, 43]], []],
+             [('huasha', 0, 375, 81, 43)])):
         check(f'verdict, {label}', grew(was, now), want)
+    # as 襻: more in all, the largest patch smaller
+    was, now = [[], [[211, 30, 20], [36, 70, 20]], []], [[], [[194, 30, 20], [90, 70, 20], [69, 50, 60]], []]
+    check('verdict, several small ones that add up', ([g for g in grew(was, now) if g[2] >= SEEN], more(was, now)), ([], [('huasha', 247, 353)]))
+    check('patches, two bars and a spot at a corner of one', patches(np.array([[c == '#' for c in r] for r in ('##....', '##....', '..#...', '......', '....##')])),
+          [[5, 13.3, 16.0], [2, 75.0, 80.0]])
     return bad
 
 
@@ -203,7 +255,9 @@ def main():
         return
     if a.selftest:
         sys.exit(1 if selftest() else 0)
-    line = lambda k, v: f'{shown(k)} ' + '  '.join(f'{pen} {n}' for pen, n in zip(STYLES, v))
+    most = lambda v: max((s[0] for pen in v for s in pen), default=0)        # the largest patch in any pen
+    line = lambda k, v: f'{shown(k)} ' + '  '.join(f'{pen} {total(s)}' + (f' ({", ".join(f"{n} at {x:.0f},{y:.0f}" for n, x, y in s if n >= NOISE)})'
+                                                   if a.where and s else '') for pen, s in zip(STYLES, v))
     if a.where or a.rows:
         have = hz_holes.forms(ROOT)
         if a.where:
@@ -217,9 +271,9 @@ def main():
         keys = [(f, ch) for ch in chars for f in 'CS' if ch in have[f] and (f == 'C' or have['S'][ch] != have['C'].get(ch))]
         got = list(measured(ROOT, keys, a.jobs, have).items())
         if a.rows:
-            got = sorted(got, key=lambda kv: -max(kv[1]))
-            print(f'{len(got)} forms in the first {a.rows} rows: {sum(max(v) >= 1000 for _, v in got)} with a blot of 1000 spots or more, '
-                  f'{sum(max(v) >= SEEN for _, v in got)} of {SEEN} or more; the largest {min(a.top, len(got))}:')
+            got = sorted(got, key=lambda kv: -max(map(total, kv[1])))
+            print(f'{len(got)} forms in the first {a.rows} rows: {sum(max(map(total, v)) >= 1000 for _, v in got)} with blots of 1000 spots or more in all, '
+                  f'{sum(max(map(total, v)) >= SEEN for _, v in got)} of {SEEN} or more; the largest {min(a.top, len(got))}:')
             got = got[:a.top]
         for k, v in got:
             print(' ', line(k, v))
@@ -249,22 +303,23 @@ def main():
     waived = set(re.findall(r'\S\(S\)|\S', a.looked))
     bad, looked, little, less = [], [], [], 0
     for k in (f + ch for f, ch in keys):
-        less += max(now_[k]) < max(old[k]) - NOISE
-        up = grew(old[k], now_[k])
+        less += most(now_[k]) < most(old[k]) - NOISE
+        up, sums = grew(old[k], now_[k]), more(old[k], now_[k])
         seen = [g for g in up if g[2] >= SEEN]
         if seen:
             (looked if shown(k) in waived else bad).append(shown(k))
-            print(f'  {shown(k)}: ' + ', '.join(f'{pen} bold {x} -> {y}' for pen, x, y in seen))
-        elif up:
+            print(f'  {shown(k)}: ' + '; '.join(f'{pen} bold, {x:.0f}% across and {y:.0f}% down: {m} -> {n}, in all '
+                                                f'{total(old[k][STYLES.index(pen)])} -> {total(now_[k][STYLES.index(pen)])}' for pen, m, n, x, y in seen))
+        elif sums:
             little.append(shown(k))
-    print(f'measured {len(keys)} forms changed since {a.ref} in the three bold pens; the largest blot is smaller in {less}')
+    print(f'measured {len(keys)} forms changed since {a.ref} in the three bold pens; the largest patch is smaller in {less}')
     if code and not named:
         print(f'FAIL the drawing code changed since {a.ref} ({", ".join(code)}), which changes forms without '
               'changing their strokes: name forms it touches, drawn in REF too, with --chars')
     if new:
         print(f'  new since {a.ref}, nothing to compare ({len(new)}): {"".join(new)}')
     if little:
-        print(f'  grew and still under {SEEN} spots, a join ({len(little)}): {"".join(little)}')
+        print(f'  more in all, and no patch of {SEEN} spots grew ({len(little)}): {"".join(little)}')
     if looked:
         print(f'  judged by eye (--looked): {"".join(looked)}')
     if bad:

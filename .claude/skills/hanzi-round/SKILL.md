@@ -270,13 +270,16 @@ clears. `work/unihan/` keeps the Unihan files `order.py` reads.
   `--recounted 字` names one that is right.
 - **A stroke can turn into another one and the count stays.** 藝 lost 云's
   撇折 to a 撇 in 1.048, and nothing that counts or measures saw it. `hz_diff.py
-  REF` fails too when a stroke's kind changes, or two trade places in the
-  order; look the form up, then name it in `--rekinded` (`字(S)` for the
-  mainland's own).
+  REF` fails too when a stroke's kind changes (`--rekinded` names the form,
+  `字(S)` for the mainland's own), when two of one kind trade places, as 青's 豎
+  and third 橫 did (`--reordered`), and when a form is gone (`--gone`). Look the
+  form up first.
 - **Two strokes that always touched can still be one black bar.** 青's third
   橫 on 月's top is no new contact and closes no opening. `hz_blots.py REF`
-  fails when the thick place in a bold pen grew; `--rows 2800` lists the
-  largest in the commonest rows.
+  fails when a thick place in a bold pen grew, or a new one came where there was
+  none, though the form's total fell: 竊's 卜 met the box under it as larger ones
+  went away. `--rows 2800` lists the largest in the commonest rows, `--where` says
+  where they are.
 - **Cut the next release's branch from the final commit.** Squashing 1.033
   after 1.034 had been cut from it made the merge conflict all over.
 - **The same strokes can still be the wrong form.** 木 under a part ends in a

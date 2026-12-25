@@ -40,7 +40,9 @@ reported.
 It checks REF out beside this tree and picks the forms by their strokes, as
 hz_holes.py does. A form with another number of strokes, or where two strokes
 seem to have traded places in the list (reordered()), can't be compared pair
-by pair: it fails until --looked names it. A form new since REF is listed.
+by pair: it fails until --looked names it. A form new since REF is listed; a
+mainland form that REF did not draw apart is compared with the default form
+there, which stood for both.
 """
 import argparse
 import json
@@ -505,7 +507,13 @@ def main():
             keys, new, unknown = hz_holes.changed(was, now, a.chars)
             if unknown:
                 ap.error(f'--chars names forms this tree doesn\'t draw: {"".join(unknown)}')
-            old, now_ = measured(base, keys, a.jobs, was), measured(ROOT, keys, a.jobs, now)
+            # a mainland form new since REF: what text tagged Simplified showed there was the default one
+            split = [('S', k) for k in now['S'] if k in was['C'] and k + '(S)' in new]
+            new = [k for k in new if ('S', k[0]) not in split]
+            old = measured(base, list(dict.fromkeys(keys + [('C', k) for _, k in split])), a.jobs, was)
+            old |= {'S' + k: old['C' + k] for _, k in split}
+            keys += split
+            now_ = measured(ROOT, keys, a.jobs, now)
         finally:
             if base.exists() and subprocess.run(['git', 'worktree', 'remove', '--force', str(base)], cwd=ROOT).returncode:
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
