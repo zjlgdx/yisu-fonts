@@ -230,6 +230,18 @@ def forms(tree):
     return json.loads(subprocess.run([sys.executable, '-c', DUMP], cwd=tree, check=True, capture_output=True, text=True).stdout)
 
 
+def changed(was, now, chars=''):
+    """From forms() of two trees: the (form, char) keys drawn otherwise in `now`, and those `chars` names;
+    the forms new in it, as shown; and what `chars` names that it doesn't draw."""
+    unknown = [c for c in chars if not c.isspace() and c not in now['C'] and c not in now['S']]
+    default = [k for k in now['C'] if len(k) == 1 and k in was['C'] and (was['C'][k] != now['C'][k] or k in chars)]
+    mainland = [k for k in now['S'] if len(k) == 1 and k in was['S'] and (was['S'][k] != now['S'][k] or k in chars)
+                and (now['S'][k] != now['C'].get(k) or was['S'][k] != was['C'].get(k))]
+    new = [k for k in now['C'] if len(k) == 1 and k not in was['C']] + \
+          [k + '(S)' for k in now['S'] if len(k) == 1 and k not in was['S'] and now['S'][k] != now['C'].get(k)]
+    return [('C', k) for k in default] + [('S', k) for k in mainland], new, unknown
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ref', nargs='?')
@@ -255,20 +267,14 @@ def main():
         try:
             subprocess.run(['git', 'worktree', 'add', '-q', '--detach', str(base), a.ref], cwd=ROOT, check=True)
             was, now = forms(base), forms(ROOT)
-            unknown = [c for c in a.chars if not c.isspace() and c not in now['C'] and c not in now['S']]
+            keys, new, unknown = changed(was, now, a.chars)
             if unknown:
                 ap.error(f'--chars names forms this tree doesn\'t draw: {"".join(unknown)}')
-            default = [k for k in now['C'] if len(k) == 1 and k in was['C'] and (was['C'][k] != now['C'][k] or k in a.chars)]
-            mainland = [k for k in now['S'] if len(k) == 1 and k in was['S'] and (was['S'][k] != now['S'][k] or k in a.chars)
-                        and (now['S'][k] != now['C'].get(k) or was['S'][k] != was['C'].get(k))]
-            new = [k for k in now['C'] if len(k) == 1 and k not in was['C']] + \
-                  [k + '(S)' for k in now['S'] if len(k) == 1 and k not in was['S'] and now['S'][k] != now['C'].get(k)]
-            keys = [('C', k) for k in default] + [('S', k) for k in mainland]
             old, now_ = measured(base, keys, a.jobs, was), measured(ROOT, keys, a.jobs, now)
         finally:
             if base.exists() and subprocess.run(['git', 'worktree', 'remove', '--force', str(base)], cwd=ROOT).returncode:
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
-    changed = drawing_changed(a.ref)
+    code = drawing_changed(a.ref)
     named = [ch for _, ch in keys if ch in a.chars]   # forms --chars names that REF draws too
     bad, other, looked = [], [], []
     for f, ch in keys:
@@ -282,8 +288,8 @@ def main():
                 bad.append(k)
                 print(f'  {ch}{"(S)" if f == "S" else ""} strokes {r} {n[r][0]}, {pen} bold: openings of {BIG}+ {x[0]} -> {y[0]}, area {x[1]} -> {y[1]} cells')
     print(f'measured {len(keys)} forms changed since {a.ref} in the three bold pens')
-    if changed and not named:
-        print(f'FAIL the drawing code changed since {a.ref} ({", ".join(changed)}), which changes forms without '
+    if code and not named:
+        print(f'FAIL the drawing code changed since {a.ref} ({", ".join(code)}), which changes forms without '
               'changing their strokes: name forms it touches, drawn in REF too, with --chars')
     if new:
         print(f'  new since {a.ref}, nothing to compare ({len(new)}): {"".join(new)}')
@@ -293,7 +299,7 @@ def main():
         print(f'FAIL parts no longer the same strokes ({len(other)}): {"".join(other)}: look at their hz_diff sheets, '
               'then name them in --looked')
     print(f'{len(set(bad))} forms with a part whose openings closed or shrank' if bad else 'no part closed its openings')
-    sys.exit(1 if bad or other or (changed and not named) else 0)
+    sys.exit(1 if bad or other or (code and not named) else 0)
 
 
 if __name__ == '__main__':
