@@ -23,8 +23,8 @@ Where 木 and 禾 gather their 撇 and 捺 at the 豎 (林 程 税) the ink is a
 is right, so a size alone fails nothing: only growth does. Over 1,000 spots can
 be seen at text size, and under SEEN it is mostly a join as it should be, so a
 form fails when, in some pen, a patch is SEEN or more now and more than NOISE
-larger than the largest at REF with its middle near the same place (NEAR of the
-form's size). So a patch where there was none fails though another went away:
+larger than the one at REF with its middle near the same place (NEAR of the
+form's size; each old patch answers for one new one, the nearest first). So a patch where there was none fails though another went away:
 竊's, where 卜 met the box, came as larger ones left. All the form's patches
 together are a second figure, printed where a form is named; a total that grew
 with no such patch is listed, not failed.
@@ -165,12 +165,19 @@ def _run(job):
 
 
 def grew(was, now):
-    """[(pen, before, after, % across, % down)] for each patch larger now than the largest near its place, by more than
-    the pen's own noise."""
+    """[(pen, before, after, % across, % down)] for each patch larger now than the one that stood near its place, by
+    more than the pen's own noise. An old patch answers for one patch only, the nearest: a new one beside it is new."""
     out = []
     for pen, a, b in zip(STYLES, was, now):
-        for n, x, y in b:
-            before = max((m for m, u, v in a if (u - x) ** 2 + (v - y) ** 2 <= (100 * NEAR) ** 2), default=0)
+        far = lambda i, j: (a[i][1] - b[j][1]) ** 2 + (a[i][2] - b[j][2]) ** 2
+        pairs = sorted((far(i, j), -a[i][0], i, j) for i in range(len(a)) for j in range(len(b)) if far(i, j) <= (100 * NEAR) ** 2)
+        stood, used = {}, set()
+        for _, _, i, j in pairs:
+            if j not in stood and i not in used:
+                stood[j] = a[i][0]
+                used.add(i)
+        for j, (n, x, y) in enumerate(b):
+            before = stood.get(j, 0)
             if n > before + NOISE:
                 out.append((pen, before, n, x, y))
     return out
@@ -226,7 +233,9 @@ def selftest():
             ('a little, as the worn edges do', [[[500, 50, 50]], [], []], [[[515, 50, 50]], [], []], []),
             ('smaller in one, larger in another', [[], [[900, 50, 50]], []], [[], [[300, 50, 50]], [[400, 20, 20]]], [('louhen', 0, 400, 20, 20)]),
             ('one blot swapped for another, and less in all, as in 竊', [[], [[541, 60, 30], [375, 30, 70]], []], [[], [[375, 81, 43]], []],
-             [('huasha', 0, 375, 81, 43)])):
+             [('huasha', 0, 375, 81, 43)]),
+            ('a new blot beside one that is still there', [[], [[400, 50, 50]], []], [[], [[400, 50, 50], [380, 55, 54]], []],
+             [('huasha', 0, 380, 55, 54)])):
         check(f'verdict, {label}', grew(was, now), want)
     # as 襻: more in all, the largest patch smaller
     was, now = [[], [[211, 30, 20], [36, 70, 20]], []], [[], [[194, 30, 20], [90, 70, 20], [69, 50, 60]], []]
