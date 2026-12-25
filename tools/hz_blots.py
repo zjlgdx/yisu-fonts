@@ -24,14 +24,17 @@ is right, so a size alone fails nothing: only growth does. Over 1,000 spots can
 be seen at text size, and under SEEN it is mostly a join as it should be, so a
 form fails when, in some pen, a patch is SEEN or more now and more than NOISE
 larger than the one at REF with its middle near the same place (NEAR of the
-form's size; each old patch answers for one new one, and as many as can be are matched). So a patch where there was none fails though another went away:
-竊's, where 卜 met the box, came as larger ones left. All the form's patches
+form's size). Each old patch answers for one new one: as many as can be are
+matched, the way with the least distance in all. So a patch where there was none
+fails though another went away: 竊's, where 卜 met the box, came as larger ones
+left. All the form's patches
 together are a second figure, printed where a form is named; a total that grew
 with no such patch is listed, not failed.
 A form new since REF is listed; a mainland form that REF did not draw apart is compared
 with the default form there, which stood for both.
 """
 import argparse
+import functools
 import json
 import os
 import re
@@ -170,20 +173,20 @@ def grew(was, now):
     out = []
     for pen, a, b in zip(STYLES, was, now):
         far = lambda i, j: (a[i][1] - b[j][1]) ** 2 + (a[i][2] - b[j][2]) ** 2
-        near = [sorted((i for i in range(len(a)) if far(i, j) <= (100 * NEAR) ** 2), key=lambda i: far(i, j)) for j in range(len(b))]
-        owner = {}
+        near = [[i for i in range(len(a)) if far(i, j) <= (100 * NEAR) ** 2] for j in range(len(b))]
 
-        def match(j, seen):         # gives j an old patch, moving the ones that hold it on when they have another
+        @functools.cache
+        def match(j, used):         # (patches from j on left without an old one, distance in all, {j: i}): the least
+            if j == len(b):
+                return 0, 0, ()
+            n, d, m = match(j + 1, used)
+            out = [(n + 1, d, m)]
             for i in near[j]:
-                if i not in seen:
-                    seen.add(i)
-                    if i not in owner or match(owner[i], seen):
-                        owner[i] = j
-                        return True
-            return False
-        for j in range(len(b)):     # the largest first
-            match(j, set())
-        stood = {j: a[i][0] for i, j in owner.items()}
+                if i not in used:
+                    n, d, m = match(j + 1, used | {i})
+                    out.append((n, d + far(i, j) ** .5, ((j, i), *m)))
+            return min(out)
+        stood = {j: a[i][0] for j, i in match(0, frozenset())[2]}
         for j, (n, x, y) in enumerate(b):
             before = stood.get(j, 0)
             if n > before + NOISE:
@@ -244,7 +247,9 @@ def selftest():
              [('huasha', 0, 375, 81, 43)]),
             ('a new blot beside one that is still there', [[], [[400, 50, 50]], []], [[], [[400, 50, 50], [380, 55, 54]], []],
              [('huasha', 0, 380, 55, 54)]),
-            ('two that moved the same way', [[], [[400, 50, 50], [400, 58, 50]], []], [[], [[400, 46, 50], [400, 53, 50]], []], [])):
+            ('two that moved the same way', [[], [[400, 50, 50], [400, 58, 50]], []], [[], [[400, 46, 50], [400, 53, 50]], []], []),
+            ('one that grew where it stood, beside one that shrank', [[], [[600, 50, 50], [100, 58, 50]], []],
+             [[], [[420, 58, 50], [100, 55, 50]], []], [('huasha', 100, 420, 58, 50)])):
         check(f'verdict, {label}', grew(was, now), want)
     # as 襻: more in all, the largest patch smaller
     was, now = [[], [[211, 30, 20], [36, 70, 20]], []], [[], [[194, 30, 20], [90, 70, 20], [69, 50, 60]], []]
