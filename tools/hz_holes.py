@@ -31,7 +31,8 @@ one size traded places, told by their strokes' kinds) can't be compared
 part by part: it fails until it is named in --looked, once its hz_diff sheet
 has been looked at. A form that only writes the same strokes in another order
 is compared: each stroke is followed by its path (paired()), and a part by the
-strokes it holds. A form new since REF is listed. When the drawing code
+strokes it holds. A form new since REF is listed; a mainland form that REF did
+not draw apart is compared with the default form there, which stood for both. When the drawing code
 (hanzi.py, skeleton.py, outline.py, build.py past its VERSION) changed since
 REF, it fails unless --chars names forms to measure.
 """
@@ -271,12 +272,14 @@ def changed(was, now, chars=''):
 
 def judged(was, now, order):
     """[(range now, what worse() says)] for a form's parts, from by_range() of both; None when its parts can't be
-    followed. `order` is paired()'s, or None when the strokes are not the same."""
-    to = followed(was, now, order) if order else None
+    followed, so someone has to look: ranges with the same numbers may hold other strokes. `order` is paired()'s,
+    or None when the strokes are not the same."""
+    if order:
+        to = followed(was, now, order)
+    else:
+        to = None if moved(was, now) else {r: r for r in now}
     if to is None:
-        if moved(was, now):
-            return None
-        to = {r: r for r in now}
+        return None
     return [(r, w) for r in now for w in worse(was[to[r]][1], now[r][1])]
 
 
@@ -296,6 +299,7 @@ def selftest():
             ('and an opening closed', {'0-2': ('PE', less), '2-4': ('EE', open_)}, [1, 0, 2, 3], [('0-2', ('huasha', (1, 900), (0, 100)))]),
             ('two parts traded', {'0-2': ('EE', open_), '2-4': ('EP', less)}, [2, 3, 0, 1], [('2-4', ('huasha', (1, 900), (0, 100)))]),
             ('a stroke gone over to the other part', {'0-2': ('EE', open_), '2-4': ('PE', open_)}, [0, 2, 1, 3], None),
+            ('two strokes of one kind that traded parts', {'0-2': ('EP', open_), '2-4': ('EE', open_)}, [2, 1, 0, 3], None),
             ('two parts traded, and a stroke redrawn', {'0-2': ('EE', open_), '2-4': ('EP', open_)}, None, None)):
         check(f'verdict, {label}', judged(was, now, order), want)
     return bad
@@ -332,7 +336,13 @@ def main():
             keys, new, unknown = changed(was, now, a.chars)
             if unknown:
                 ap.error(f'--chars names forms this tree doesn\'t draw: {"".join(unknown)}')
-            old, now_ = measured(base, keys, a.jobs, was), measured(ROOT, keys, a.jobs, now)
+            # a mainland form new since REF: what text tagged Simplified showed there was the default one
+            split = [('S', k) for k in now['S'] if k in was['C'] and k + '(S)' in new]
+            new = [k for k in new if ('S', k[0]) not in split]
+            old = measured(base, list(dict.fromkeys(keys + [('C', k) for _, k in split])), a.jobs, was)
+            old |= {'S' + k: old['C' + k] for _, k in split}
+            keys += split
+            now_ = measured(ROOT, keys, a.jobs, now)
         finally:
             if base.exists() and subprocess.run(['git', 'worktree', 'remove', '--force', str(base)], cwd=ROOT).returncode:
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
@@ -342,7 +352,7 @@ def main():
     for f, ch in keys:
         k = f + ch
         o, n = by_range(old.get(k, {})), by_range(now_.get(k, {}))
-        got = judged(o, n, paired(was['strokes'][k], now['strokes'][k]))
+        got = judged(o, n, paired(was['strokes']['C' + ch if (f, ch) in split else k], now['strokes'][k]))
         if got is None:
             (looked if ch in a.looked else other).append(ch + ('(S)' if f == 'S' else ''))
             continue
