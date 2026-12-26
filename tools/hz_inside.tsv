@@ -1,9 +1,12 @@
 # tools/hz_inside.py --accept: findings looked at and left for now. check, the part or the pair, how many.
 same	朮术	1
+dot	C['囪']	1
+dot	C['窗']	1
 dot	K['㐬']	1
 dot	K['专']	1
 dot	K['云']	1
 dot	K['充']	1
+dot	K['悤']	1
 dot	K['虫']	1
 dot	K['𠫓']	1
 flick	C['所']	1
