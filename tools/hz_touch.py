@@ -38,9 +38,12 @@ others with every move. More ink where two strokes touched before is not
 reported.
 
 It checks REF out beside this tree and picks the forms by their strokes, as
-hz_holes.py does. A form with another number of strokes, or where two strokes
-seem to have traded places in the list (reordered()), can't be compared pair
-by pair: it fails until --looked names it. A form new since REF is listed; a
+hz_holes.py does. A form that writes the same strokes in another order is
+compared too, each stroke followed by its path (hz_holes.paired()). Where the
+strokes are not the same, they are followed by number: then a form with
+another number of them, or where two seem to have traded places in the list
+(reordered()), can't be compared pair by pair: it fails until --looked names
+it. A form new since REF is listed; a
 mainland form that REF did not draw apart is compared with the default form
 there, which stood for both.
 """
@@ -300,10 +303,19 @@ def reordered(was, now):
     return False
 
 
-def compare(was, now):
+def renumbered(pairs, order):
+    """A pen's pairs as before, under the numbers their strokes have now: `order` is hz_holes.paired()'s."""
+    at = {was + 1: now + 1 for now, was in enumerate(order)}
+    return {'{}-{}'.format(*sorted(at[int(n)] for n in pair.split('-'))): v for pair, v in pairs.items()}
+
+
+def compare(was, now, order=None):
     """([(pen, pair, pixels, how)] that is new, `how` one of HOW; how many pairs parted), or None when the strokes
-    can't be followed by number."""
-    if len(was[1]) != len(now[1]) or reordered(was[1], now[1]):
+    can't be followed. `order` says where each stroke was when the two forms hold the same ones (hz_holes.paired());
+    without it they are followed by number."""
+    if order:
+        was = [was[0], was[1], {pen: renumbered(pairs, order) for pen, pairs in was[2].items()}]
+    elif len(was[1]) != len(now[1]) or reordered(was[1], now[1]):
         return None
     new = []
     for pen in STYLES:
@@ -430,6 +442,17 @@ def selftest():
             listed.append(contacts('二', hanzi.C['二'], 0))
     check('the same pairs, of strokes listed in another order', [[sorted(p) for p in listed[0][2].values()] == [sorted(p) for p in listed[1][2].values()], compare(*listed)], [True, None])
 
+    # the same strokes in another order are followed by their paths, whatever their numbers
+    a, b, c = upright(300), upright(340), upright(600)
+    with patch.dict(hanzi.C):
+        ordered = {}
+        for label, paths in (('was', (a, c, b)), ('turned', (b, a, c)), ('closer', (b, a, upright(380)))):
+            hanzi.C['二'] = [('E', d) for d in paths]
+            ordered[label] = contacts('二', hanzi.C['二'], 0), [repr(s) for s in hanzi.C['二']]
+    turn = hz_holes.paired(ordered['was'][1], ordered['turned'][1])
+    check('three uprights in another order: where each was, and the verdict', [turn, compare(ordered['was'][0], ordered['turned'][0], turn)], [[2, 0, 1], ([], 0)])
+    check('one of them moved too: no longer the same strokes', hz_holes.paired(ordered['was'][1], ordered['closer'][1]), None)
+
     # 呈's third bar and the 撇 under it, once drawn as a bar from the left
     bar, low, falling = ('E', 'M332 340 L668 340'), ('E', 'M212 478 L788 472'), ('P', 'M732 471 C620 499 452 514 260 518')
     check('a bar redrawn as a 撇 from the right: as listed, and the two traded',
@@ -466,6 +489,10 @@ def selftest():
             ('two strokes of a kind that traded places', form(spots[1], spots[0], *spots[2:], huasha={'1-2': 90}, louhen={'1-2': 80, '3-4': 5}), None),
             ('two parts that traded places', form(*spots[2:], *spots[:2], huasha={'1-2': 90}, louhen={'1-2': 80, '3-4': 5}), None)):
         check(f'verdict, {label}', compare(was, now), want)
+    turned = form(spots[1], spots[0], *spots[2:], huasha={'1-2': 90, '1-3': 7}, louhen={'1-2': 80, '3-4': 5})
+    check('verdict, two strokes traded, followed by path: a new contact told by its number now', compare(was, turned, [1, 0, 2, 3]), ([('huasha', '1-3', 7, HOW[0])], 0))
+    check('verdict, the same pair under another number is no new contact',
+          compare(form(*spots, huasha={'2-3': 7}), form(spots[1], spots[0], *spots[2:], huasha={'1-3': 7}), [1, 0, 2, 3]), ([], 0))
     check('verdict, a pair that closed up with help touches', compare(form(*spots, huasha={'1-2': [9, True, 1]}), form(*spots, huasha={'1-2': 9})),
           ([('huasha', '1-2', 9, HOW[0])], 0))
     return bad
@@ -522,7 +549,9 @@ def main():
     waived = set(re.findall(r'\S\(S\)|\S', a.looked))
     bad, other, looked, parted = [], [], [], 0
     for f, ch in keys:
-        shown, got = ch + ('(S)' if f == 'S' else ''), compare(old[f + ch], now_[f + ch])
+        k = f + ch
+        before = was['strokes']['C' + ch if (f, ch) in split else k]
+        shown, got = ch + ('(S)' if f == 'S' else ''), compare(old[k], now_[k], hz_holes.paired(before, now['strokes'][k]))
         if got is None:
             (looked if shown in waived else other).append(shown)
             continue

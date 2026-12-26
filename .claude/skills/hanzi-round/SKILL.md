@@ -368,7 +368,10 @@ and whole classes shipped: 思 on 虍's 七 in 慮 for two hundred versions, 又
   in a bold pen now and did not. Many are right (a stroke on the one it springs
   from, a dot on 宀's roof): compare with a character nobody touched that has
   the same part, then name the form in `--looked` (`短(S)` for the
-  mainland's), and say why in the pull request.
+  mainland's), and say why in the pull request. A round that only changes the
+  order of strokes tilts them in the bold pens: `hz_touch.py` and `hz_holes.py`
+  follow each stroke by its path, and a form that gains a contact keeps the
+  order it had (`_as_was` in `hanzi_strokes.py`).
 - **Ink is a third gate.** `hz_gate.py` measures centre lines; two parts 40
   apart pass it and the bold pens still draw them as one mark. 0.995 and
   0.996 each had a review panel find this after the gate passed (堯's three
