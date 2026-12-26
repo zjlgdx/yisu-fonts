@@ -36,6 +36,7 @@ with the default form there, which stood for both.
 import argparse
 import functools
 import json
+import math
 import os
 import re
 import subprocess
@@ -182,25 +183,27 @@ def groups(near):
 
 def grew(was, now):
     """[(pen, before, after, % across, % down)] for each patch larger now than the one that stood near its place, by
-    more than the pen's own noise. An old patch answers for one patch only, a near one: a new one beside it is new."""
+    more than the pen's own noise. An old patch answers for one patch only, a near one: a new one beside it is new.
+    Of the ways to match the most, the one with the least distance in all, and at the same distance the one whose
+    patches are nearest in size. Both are whole numbers (thousandths of a per cent, spots), so no rounding decides."""
     out = []
     for pen, a, b in zip(STYLES, was, now):
-        far = lambda i, j: (a[i][1] - b[j][1]) ** 2 + (a[i][2] - b[j][2]) ** 2
-        near = [[i for i in range(len(a)) if far(i, j) ** .5 <= 100 * NEAR + SLACK] for j in range(len(b))]
+        far = lambda i, j: round(1000 * math.hypot(a[i][1] - b[j][1], a[i][2] - b[j][2]))
+        near = [[i for i in range(len(a)) if far(i, j) <= round(1000 * (100 * NEAR + SLACK))] for j in range(len(b))]
         stood = {}
         for new, old in groups(near):       # patches with none near them in common can't change each other's match
             @functools.cache
-            def match(k, used):     # (patches from new[k] on left without an old one, distance in all, {j: i}): the least
+            def match(k, used):     # (patches from new[k] on left without an old one, distance, difference in size, {j: i}): the least
                 if k == len(new):
-                    return 0, 0, ()
-                n, d, m = match(k + 1, used)
-                out = [(n + 1, d, m)]
+                    return 0, 0, 0, ()
+                n, d, s, m = match(k + 1, used)
+                out = [(n + 1, d, s, m)]
                 for i in near[new[k]]:
                     if i not in used:
-                        n, d, m = match(k + 1, used | {i})
-                        out.append((n, d + far(i, new[k]) ** .5, ((new[k], i), *m)))
+                        n, d, s, m = match(k + 1, used | {i})
+                        out.append((n, d + far(i, new[k]), s + abs(a[i][0] - b[new[k]][0]), ((new[k], i), *m)))
                 return min(out)
-            stood.update({j: a[i][0] for j, i in match(0, frozenset())[2]})
+            stood.update({j: a[i][0] for j, i in match(0, frozenset())[3]})
         for j, (n, x, y) in enumerate(b):
             before = stood.get(j, 0)
             if n > before + NOISE:
@@ -264,6 +267,9 @@ def selftest():
             ('two that moved the same way', [[], [[400, 50, 50], [400, 58, 50]], []], [[], [[400, 46, 50], [400, 53, 50]], []], []),
             ('one that grew where it stood, beside one that shrank', [[], [[600, 50, 50], [100, 58, 50]], []],
              [[], [[420, 58, 50], [100, 55, 50]], []], [('huasha', 100, 420, 58, 50)]),
+            ('two at the same distance: the one nearest in size', [[], [[550, 18.3, 50], [290, 7.7, 50], [210, 90, 90]], []],
+             [[], [[500, 13.0, 50], [220, 83, 90]], []], []),
+            ('the same, the other way round', [[], [[290, 18.3, 50], [550, 7.7, 50]], []], [[], [[500, 13.0, 50]], []], []),
             ('one that moved as far as may be', [[], [[500, 24.2, 50]], []], [[], [[500, 32.2, 50]], []], []),
             ('one that moved a little further', [[], [[500, 24.2, 50]], []], [[], [[500, 32.5, 50]], []], [('huasha', 0, 500, 32.5, 50)])):
         check(f'verdict, {label}', grew(was, now), want)
