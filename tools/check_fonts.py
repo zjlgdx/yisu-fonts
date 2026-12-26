@@ -18,7 +18,8 @@ The checks before a pull request, on the built fonts in OUT_DIR (default out/):
   way (tools/hz_inside.py and its --selftest);
 - the contact check still tells a touch from a gap (tools/hz_touch.py
   --selftest; the check itself compares with an older commit: run it on what
-  a change touched)
+  a change touched), and it and the openings check follow a stroke that only
+  changed its place in the order (tools/hz_holes.py --selftest)
 - the blot check still tells ink twice as thick from a stroke, and the list of
   changed forms a stroke of another kind (tools/hz_blots.py and
   tools/hz_diff.py, their --selftest)
@@ -181,6 +182,10 @@ if subprocess.run([sys.executable, inside]).returncode:
 print('== ink in the bold pens (tools/hz_ink.py --selftest)', flush=True)
 if subprocess.run([sys.executable, str(Path(__file__).parent / 'hz_ink.py'), '--selftest']).returncode:
     bad.append('the ink gate missed a seeded join')
+
+print('== openings in the bold pens (tools/hz_holes.py --selftest)', flush=True)
+if subprocess.run([sys.executable, str(Path(__file__).parent / 'hz_holes.py'), '--selftest']).returncode:
+    bad.append('the openings check lost a stroke')
 
 # It compares with an older commit: run tools/hz_touch.py REF on a change. Here, only that it tells.
 print('== contacts in the bold pens (tools/hz_touch.py --selftest)', flush=True)
