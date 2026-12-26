@@ -53,6 +53,7 @@ DEEP = 1.45      # times a plain stroke's half width: ink that lies deeper is a 
 SEEN = 300       # spots: a smaller blot is mostly a join as it should be
 NOISE = 20       # spots: 印泥's worn edges change this much with any move
 NEAR = 0.08      # of the form's width and height: patches whose middles are nearer are the same one
+SLACK = 0.15     # per cent of it: middles are kept to one decimal, so a distance can be this much off at the limit
 
 
 def depth(ink):
@@ -167,26 +168,39 @@ def _run(job):
     return json.loads(r.stdout)
 
 
+def groups(near):
+    """near[j] is the old patches near new patch j: the new ones that hang together through them, each with its old ones."""
+    out = []
+    for j, old in enumerate(near):
+        new, old = [j], set(old)
+        for g in [g for g in out if g[1] & old]:
+            out.remove(g)
+            new, old = g[0] + new, g[1] | old
+        out.append((sorted(new), old))
+    return out
+
+
 def grew(was, now):
     """[(pen, before, after, % across, % down)] for each patch larger now than the one that stood near its place, by
     more than the pen's own noise. An old patch answers for one patch only, a near one: a new one beside it is new."""
     out = []
     for pen, a, b in zip(STYLES, was, now):
         far = lambda i, j: (a[i][1] - b[j][1]) ** 2 + (a[i][2] - b[j][2]) ** 2
-        near = [[i for i in range(len(a)) if far(i, j) <= (100 * NEAR) ** 2] for j in range(len(b))]
-
-        @functools.cache
-        def match(j, used):         # (patches from j on left without an old one, distance in all, {j: i}): the least
-            if j == len(b):
-                return 0, 0, ()
-            n, d, m = match(j + 1, used)
-            out = [(n + 1, d, m)]
-            for i in near[j]:
-                if i not in used:
-                    n, d, m = match(j + 1, used | {i})
-                    out.append((n, d + far(i, j) ** .5, ((j, i), *m)))
-            return min(out)
-        stood = {j: a[i][0] for j, i in match(0, frozenset())[2]}
+        near = [[i for i in range(len(a)) if far(i, j) ** .5 <= 100 * NEAR + SLACK] for j in range(len(b))]
+        stood = {}
+        for new, old in groups(near):       # patches with none near them in common can't change each other's match
+            @functools.cache
+            def match(k, used):     # (patches from new[k] on left without an old one, distance in all, {j: i}): the least
+                if k == len(new):
+                    return 0, 0, ()
+                n, d, m = match(k + 1, used)
+                out = [(n + 1, d, m)]
+                for i in near[new[k]]:
+                    if i not in used:
+                        n, d, m = match(k + 1, used | {i})
+                        out.append((n, d + far(i, new[k]) ** .5, ((new[k], i), *m)))
+                return min(out)
+            stood.update({j: a[i][0] for j, i in match(0, frozenset())[2]})
         for j, (n, x, y) in enumerate(b):
             before = stood.get(j, 0)
             if n > before + NOISE:
@@ -249,8 +263,13 @@ def selftest():
              [('huasha', 0, 380, 55, 54)]),
             ('two that moved the same way', [[], [[400, 50, 50], [400, 58, 50]], []], [[], [[400, 46, 50], [400, 53, 50]], []], []),
             ('one that grew where it stood, beside one that shrank', [[], [[600, 50, 50], [100, 58, 50]], []],
-             [[], [[420, 58, 50], [100, 55, 50]], []], [('huasha', 100, 420, 58, 50)])):
+             [[], [[420, 58, 50], [100, 55, 50]], []], [('huasha', 100, 420, 58, 50)]),
+            ('one that moved as far as may be', [[], [[500, 24.2, 50]], []], [[], [[500, 32.2, 50]], []], []),
+            ('one that moved a little further', [[], [[500, 24.2, 50]], []], [[], [[500, 32.5, 50]], []], [('huasha', 0, 500, 32.5, 50)])):
         check(f'verdict, {label}', grew(was, now), want)
+    many = [[400, 5 + 20 * x, 5 + 20 * y] for x in range(5) for y in range(5)]
+    check('verdict, 25 far from each other', grew([[], many, []], [[], [[410, x + 1, y] for _, x, y in many], []]), [])
+    check('groups', groups([[0], [1], [1, 2], []]), [([0], {0}), ([1, 2], {1, 2}), ([3], set())])
     # as 襻: more in all, the largest patch smaller
     was, now = [[], [[211, 30, 20], [36, 70, 20]], []], [[], [[194, 30, 20], [90, 70, 20], [69, 50, 60]], []]
     check('verdict, several small ones that add up', ([g for g in grew(was, now) if g[2] >= SEEN], more(was, now)), ([], [('huasha', 247, 353)]))
