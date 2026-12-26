@@ -40,6 +40,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -310,7 +311,7 @@ def main():
     ap.add_argument('ref', nargs='?')
     ap.add_argument('--where', help='print the openings of these forms, in this tree')
     ap.add_argument('--chars', default='', help='measure these forms too, changed or not')
-    ap.add_argument('--looked', default='', help='forms whose parts changed, judged by eye')
+    ap.add_argument('--looked', default='', help='forms whose parts changed, 瓊 or 瓊(S), judged by eye')
     ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--measure', help=argparse.SUPPRESS)
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 2))
@@ -348,13 +349,15 @@ def main():
                 print(f'could not remove the worktree {base}: run `git worktree prune`', file=sys.stderr)
     code = drawing_changed(a.ref)
     named = [ch for _, ch in keys if ch in a.chars]   # forms --chars names that REF draws too
+    waived = set(re.findall(r'\S\(S\)|\S', a.looked))
     bad, other, looked = [], [], []
     for f, ch in keys:
         k = f + ch
         o, n = by_range(old.get(k, {})), by_range(now_.get(k, {}))
         got = judged(o, n, paired(was['strokes']['C' + ch if (f, ch) in split else k], now['strokes'][k]))
         if got is None:
-            (looked if ch in a.looked else other).append(ch + ('(S)' if f == 'S' else ''))
+            shown = ch + ('(S)' if f == 'S' else '')
+            (looked if shown in waived else other).append(shown)
             continue
         for r, (pen, x, y) in got:
             bad.append(k)
