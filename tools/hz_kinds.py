@@ -5,6 +5,7 @@
     tools/hz_kinds.py --show '遇遇(S)'     the kinds, stroke by stroke
     tools/hz_kinds.py --digits FILE       compare; exit 1 when a form's counts differ
     tools/hz_kinds.py --digits FILE --form C   the default forms, where there is no mainland form of their own
+    tools/hz_kinds.py --against REF       the forms this file and REF's read differently: after any change to a rule
     tools/hz_kinds.py --selftest
 
 hz_diff.py and the stroke counts pass a character whose total is right and
@@ -15,7 +16,7 @@ standards number them.
 
 FILE holds a line a character, the character and its digits, as in 甲 123.
 A line of any other shape, two different lists for one character, and a list that
-matches no character drawn here are errors.
+matches no character drawn here are errors, and so is a file that is not UTF-8.
 It is yours to bring: the standards' digit lists are not in this repository
 and must not be added. A list for the mainland (GB13000.1) is compared with
 the mainland forms (the default form where a character has no other); one for
@@ -27,6 +28,7 @@ in 豸 and 犭, is 5 in the lists; 亅 is 2) is told by how far it bends.
 """
 import argparse
 import re
+import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -37,8 +39,6 @@ import _repo                                                             # noqa:
 
 NUMBER = re.compile(r'-?\d+(?:\.\d+)?')
 LEAN = 0.35         # a straight stroke further from upright than this, falling left, is a 撇
-RAIN = 0.45         # 雨 over a part is lower than this for its width; on its own it is taller
-ROOF = 0.22         # a 冖 lower than this for its width is one whatever comes under it
 BENT = 0.12         # a hook's shaft that swings out by this much of its length is a 折, as in 豸
 
 
@@ -87,38 +87,62 @@ def kind(pen, d):
     return 3 if dx < -LEAN * abs(dy) else 2
 
 
+def crown(st, out, i):
+    """Whether strokes i and i + 1, a short left one and a roof with a drop, start 冖, 宀 or
+    the 雨 over a part, whose left one is a 點, and not 冂, whose left one is a 豎.
+
+    All of it is measured by the left stroke's own length, so squashing a part into a box
+    changes nothing: a 點 is a small share of the part under the roof, a 豎 a large one."""
+    p, q = ends(st[i][1]), ends(st[i + 1][1])
+    wide, deep, top, foot = max(x for x, _ in q) - q[0][0], p[-1][1] - p[0][1], q[0][1], p[-1][1]
+    if (out[i] not in (2, 3) or out[i + 1] != 5 or len(q) > 4 or wide <= 0 or deep <= 0
+            or abs(p[0][0] - q[0][0]) >= 0.1 * wide or abs(p[0][1] - q[0][1]) >= 0.15 * max(wide, deep)
+            or max(y for _, y in q) - top >= 1.6 * deep):
+        return False
+    left, right = q[0][0], q[0][0] + wide
+    under = [(k, every(d)) for k, (_, d) in zip(out[i + 2:], st[i + 2:])]
+    under = [(k, v) for k, v in under if left - 0.15 * wide <= sum(x for x, _ in v) / len(v) <= right + 0.15 * wide]
+    if not under:
+        return False
+    low = [(max(y for _, y in v) - top) / deep for _, v in under]        # how far down each reaches, in left strokes
+    high = [(min(y for _, y in v) - top) / deep for _, v in under]       # and where it starts
+    if [k for k, _ in under[:5]] == [2, 4, 4, 4, 4] and i and out[i - 1] == 1:
+        return len(under) > 5 and high[5] > max(high[1:5])               # 雨: a part comes under it
+    dot = ends(st[i - 1][1])[-1] if i and st[i - 1][0] == 'D' else None
+    if dot and left + 0.25 * wide < dot[0] < right - 0.25 * wide and dot[1] < top + 0.1 * wide:
+        return max(low) > 3.5 or high[0] > 1.2                           # 宀
+    if i > 1 and out[i - 2:i] == [3, 5] and left < ends(st[i - 1][1])[0][0] < right:
+        return False                                                     # ⺈ over 冂, as in 奐 and 敻
+    if any(k == 1 and v[0][0] < left + 0.06 * wide and abs(v[0][1] - foot) < 0.08 * deep for k, v in under[:12]):
+        return False                                                     # shut below, as 口, 日 and 黽
+    through = [every(d) for k, (_, d) in zip(out[max(0, i - 3):i], st[max(0, i - 3):i]) if k == 2]
+    if (any(left < v[0][0] < right and v[0][1] < top and v[-1][1] > foot for v in through)
+            or under[0][0] == 2 and high[0] < -0.25 and low[0] > 1):
+        return False                                                     # a 豎 through it, as in 朿 and 巾
+    if any(k in (3, 4) and v < 1 for (k, _), v in zip(under[:3], low)):
+        return False                                                     # a stroke wholly inside, as in 敝
+    return max(low) > 4.2 or high[0] > 0.85 and max(low) > 3.4           # 冖
+
+
 def kinds(item, flatten):
     st = flatten(item)
     out = [kind(k, d) for k, d in st]
-    for i, (pen, d) in enumerate(st[:-1]):
-        # 冖, 宀 and 雨 over a part start with a 點, drawn as a short 豎 under the roof's
-        # left end. 冂 starts with a 豎. How flat they are does not tell them apart in a
-        # box, so: 宀 has its 點 on top, 雨 its four 點 inside, and what comes under a 冖
-        # lies below its ends, where in a 冂 it lies between them.
-        p, q = ends(d), ends(st[i + 1][1])
-        roof = q[1][0] - q[0][0]
-        deep = p[-1][1] - p[0][1]
-        shut = any(k == 1 and ends(e)[0][0] < p[-1][0] + 0.1 * roof and ends(e)[-1][0] > q[1][0] - 0.12 * roof
-                   and abs(ends(e)[0][1] - p[-1][1]) < 0.12 * roof
-                   for k, (_, e) in zip(out[i + 2:i + 7], st[i + 2:i + 7]))
-        if (out[i] not in (2, 3) or out[i + 1] != 5 or roof <= 0 or abs(p[0][0] - q[0][0]) >= 0.1 * roof
-                or abs(p[0][1] - q[0][1]) >= 0.1 * roof or q[-1][1] - q[0][1] >= 1.6 * deep or len(q) > 4 or i + 2 >= len(st)):
-            continue
-        flat, after = deep / roof, [y for _, y in ends(st[i + 2][1])]
-        above = ends(st[i - 1][1]) if i and st[i - 1][0] == 'D' else None
-        if above and (flat < ROOF or not shut and flat < 0.6) and above[-1][1] < p[0][1] + 0.1 * roof and q[0][0] + 0.25 * roof < above[-1][0] < q[1][0] - 0.25 * roof:
-            out[i] = 4                                                   # 宀
-        elif flat < RAIN and out[i + 2] == 2 and out[i + 3:i + 7] == [4] * 4:
-            out[i] = 4                                                   # 雨
-        elif not shut and (flat < ROOF or flat < 0.5 and sum(after) / len(after) > p[-1][1]):
-            out[i] = 4                                                   # 冖
+    for i in range(len(st) - 2):
+        if crown(st, out, i):
+            out[i] = 4
     return ''.join(map(str, out))
 
 
 def read(path):
     """The characters and their digits; a line it can't read, or two lists for one, stops it."""
     out, wrong = {}, []
-    for n, line in enumerate(Path(path).read_text(encoding='utf-8').splitlines(), 1):
+    try:
+        text = Path(path).read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError as e:
+        sys.exit(f'FAIL {path}: not UTF-8 (byte {e.start}); save it as UTF-8')
+    except OSError as e:
+        sys.exit(f'FAIL {path}: {e.strerror}')
+    for n, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
         m = re.fullmatch(r'\s*(\S)\s+([1-5]+)\s*', line)
@@ -156,15 +180,28 @@ def selftest():
     bad += got != '橫提 1 for 2, 折 2 for 1'
     print(f'  four strokes either way: {got}')
     for name, st, want in [
-            ('宀, tall and narrow', [('D', 'M240 20 L250 90'), ('E', 'M100 100 L100 250'), ('G', 'M100 100 L400 100 L380 250'), ('E', 'M150 220 L350 216')], '4451'),
+            ('宀, tall and narrow', [('D', 'M240 20 L250 90'), ('E', 'M100 100 L100 250'), ('G', 'M100 100 L400 100 L380 250'), ('E', 'M150 220 L350 216'), ('E', 'M250 220 L250 860')], '44512'),
             ('冂, flat', [('E', 'M100 500 L100 800'), ('G', 'M100 500 L900 500 L900 800 L840 780'), ('E', 'M300 600 L300 740')], '252')]:
         got = kinds(st, lambda x: x)
         bad += got != want
         print(f'  {name}: {got}' + ('' if got == want else f', not {want}: FAIL'))
+    # drawn characters, by the left stroke of their one roof: they were misread once, squashed in a box
+    h = _repo.load()
+    from hanzi import flatten
+    for name, chars, want in [('冖', '豪壕嚎濠蠔睿濬璿軍', 1), ('宀', '害割喧暄宣寒', 1), ('雨 over a part', '需儒懦濡霉', 1),
+                              ('冂', '尚倘淌惝绱奂痪瓊同帛黽', 0), ('雨 by itself', '雨', 0)]:
+        for ch in chars:
+            st = flatten(h.C[ch])
+            out = [kind(k, d) for k, d in st]
+            got = sum(crown(st, out, i) for i in range(len(st) - 2))
+            if got != want:
+                bad += 1
+                print(f'  {ch}: {got} read as 點, not {want}: FAIL')
+        print(f'  {name}: the left stroke in {chars}')
     with tempfile.TemporaryDirectory() as tmp:
-        for name, text in [('a line it cannot read', '甲 12x\n'), ('two lists for one character', '甲 12\n甲 21\n')]:
+        for name, text in [('a line it cannot read', '甲 12x\n'), ('two lists for one character', '甲 12\n甲 21\n'), ('a file in Big5', '甲 12\n')]:
             f = Path(tmp) / 'digits.txt'
-            f.write_text(text, encoding='utf-8')
+            f.write_text(text, encoding='big5' if 'Big5' in name else 'utf-8')
             try:
                 read(f)
                 bad += 1
@@ -180,6 +217,7 @@ def main():
     ap.add_argument('--form', choices='SC', default='S', help='S: the mainland forms (default); C: the default forms')
     ap.add_argument('--chars', default='', help='only these')
     ap.add_argument('--show', default='', help='print the kinds of these, 遇 or 遇(S)')
+    ap.add_argument('--against', metavar='REF', help='list what this file reads differently from the one at REF, in the drawings as they are')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args()
     if a.selftest:
@@ -190,6 +228,20 @@ def main():
         for t in re.findall(r'\S\(S\)|\S', a.show):
             item = (h.ZHS if t.endswith('(S)') else h.C).get(t[0])
             print(t, kinds(item, flatten) if item is not None else 'not drawn')
+        return
+    if a.against:
+        old, moved = {'__name__': 'old', '__file__': __file__}, {}
+        text = subprocess.run(['git', 'show', f'{a.against}:tools/hz_kinds.py'], capture_output=True, check=True,
+                              cwd=Path(__file__).resolve().parent.parent).stdout.decode()
+        exec(compile(text, a.against, 'exec'), old)
+        for tag, forms in (('', h.C), ('(S)', h.ZHS)):
+            for ch, item in forms.items():
+                for x, y in zip(old['kinds'](item, flatten), kinds(item, flatten)):
+                    if x != y:
+                        moved.setdefault(f'{x} -> {y}', []).append(ch + tag)
+        for k, v in sorted(moved.items()):
+            print(f'  {k}: {len(v)}', ''.join(v))
+        print(f'{sum(map(len, moved.values()))} strokes read differently from {a.against}')
         return
     if not a.digits:
         n = Counter(''.join(kinds(v, flatten) for v in h.C.values()))
