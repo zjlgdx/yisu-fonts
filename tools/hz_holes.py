@@ -5,6 +5,7 @@
     tools/hz_holes.py REF --chars 月日     these forms too, changed or not (after a change to the pens)
     tools/hz_holes.py REF --looked 瓊      forms whose parts changed, judged by eye on hz_diff's sheets
     tools/hz_holes.py --where 瓊           the openings of each part of these forms, in this tree
+    tools/hz_holes.py --selftest           forms with their strokes in another order, and the verdicts
 
 hz_ink sees ink between parts; nothing saw ink inside one. 0.9999's first try
 cleared 瓊's 目 from 攵 and 墮's 月 from 左 by giving them smaller boxes, and in
@@ -28,7 +29,9 @@ glyph and no drawing, so name the forms to measure with --chars. A form whose
 parts are no longer the same strokes (their ranges changed, or two parts of
 one size traded places, told by their strokes' kinds) can't be compared
 part by part: it fails until it is named in --looked, once its hz_diff sheet
-has been looked at. A form new since REF is listed. When the drawing code
+has been looked at. A form that only writes the same strokes in another order
+is compared: each stroke is followed by its path (paired()), and a part by the
+strokes it holds. A form new since REF is listed. When the drawing code
 (hanzi.py, skeleton.py, outline.py, build.py past its VERSION) changed since
 REF, it fails unless --chars names forms to measure.
 """
@@ -190,11 +193,35 @@ def worse(was, now):
     return out
 
 
+def paired(was, now):
+    """Where each stroke of `now` was in `was`, two lists of strokes as written: [2, 0, 1]. None when they are
+    not the same strokes. Of two strokes just alike, one that kept its place is that one."""
+    if sorted(was) != sorted(now):
+        return None
+    out = [k if was[k] == s else None for k, s in enumerate(now)]
+    left = [k for k in range(len(was)) if k not in out]
+    for i, s in enumerate(now):
+        if out[i] is None:
+            out[i] = next(k for k in left if was[k] == s)
+            left.remove(out[i])
+    return out
+
+
+def followed(was, now, order):
+    """{a part's range now: its range before} from by_range() of both and paired()'s order, or None when some
+    part no longer holds the strokes one had."""
+    held = {frozenset(range(*map(int, r.split('-')))): r for r in was}
+    out = {r: held.get(frozenset(order[slice(*map(int, r.split('-')))])) for r in now}
+    return out if None not in out.values() and len(was) == len(now) else None
+
+
 DUMP = ('import sys, json, hashlib; sys.path.insert(0, "."); import hanzi_strokes as h; from hanzi import flatten; '
         'd = lambda v: hashlib.md5(repr(flatten(v)).encode()).hexdigest(); '
         'print(json.dumps({"C": {k: d(v) for k, v in h.C.items()}, "S": {k: d(v) for k, v in h.ZHS.items()}, '
         # and as grouped into parts, which is what measure() reads
-        '"parts": {f + k: hashlib.md5(repr(v).encode()).hexdigest() for f, t in (("C", h.C), ("S", h.ZHS)) for k, v in t.items()}}))')
+        '"parts": {f + k: hashlib.md5(repr(v).encode()).hexdigest() for f, t in (("C", h.C), ("S", h.ZHS)) for k, v in t.items()}, '
+        # and stroke by stroke, to follow one that only changed its place in the order
+        '"strokes": {f + k: [repr(s) for s in flatten(v)] for f, t in (("C", h.C), ("S", h.ZHS)) for k, v in t.items()}}))')
 
 
 def by_range(parts):
@@ -242,18 +269,53 @@ def changed(was, now, chars=''):
     return [('C', k) for k in default] + [('S', k) for k in mainland], new, unknown
 
 
+def judged(was, now, order):
+    """[(range now, what worse() says)] for a form's parts, from by_range() of both; None when its parts can't be
+    followed. `order` is paired()'s, or None when the strokes are not the same."""
+    to = followed(was, now, order) if order else None
+    if to is None:
+        if moved(was, now):
+            return None
+        to = {r: r for r in now}
+    return [(r, w) for r in now for w in worse(was[to[r]][1], now[r][1])]
+
+
+def selftest():
+    bad = 0
+
+    def check(label, got, want):
+        nonlocal bad
+        print(f'  {label}: {got}' + ('' if got == want else '  <- WRONG'))
+        bad += got != want
+    check('paired: the same, turned round, and one stroke other', [paired('abc', 'abc'), paired('abc', 'cab'), paired('abc', 'abd')], [[0, 1, 2], [2, 0, 1], None])
+    check('paired: of two alike, the one that stayed', paired('xax', 'axx'), [1, 0, 2])
+    open_, less = [[900], [900], [900]], [[900], [100], [900]]
+    was = {'0-2': ('EP', open_), '2-4': ('EE', open_)}
+    for label, now, order, want in (
+            ('two strokes of a part traded', {'0-2': ('PE', open_), '2-4': ('EE', open_)}, [1, 0, 2, 3], []),
+            ('and an opening closed', {'0-2': ('PE', less), '2-4': ('EE', open_)}, [1, 0, 2, 3], [('0-2', ('huasha', (1, 900), (0, 100)))]),
+            ('two parts traded', {'0-2': ('EE', open_), '2-4': ('EP', less)}, [2, 3, 0, 1], [('2-4', ('huasha', (1, 900), (0, 100)))]),
+            ('a stroke gone over to the other part', {'0-2': ('EE', open_), '2-4': ('PE', open_)}, [0, 2, 1, 3], None),
+            ('two parts traded, and a stroke redrawn', {'0-2': ('EE', open_), '2-4': ('EP', open_)}, None, None)):
+        check(f'verdict, {label}', judged(was, now, order), want)
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('ref', nargs='?')
     ap.add_argument('--where', help='print the openings of these forms, in this tree')
     ap.add_argument('--chars', default='', help='measure these forms too, changed or not')
     ap.add_argument('--looked', default='', help='forms whose parts changed, judged by eye')
+    ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--measure', help=argparse.SUPPRESS)
     ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) - 2))
     a = ap.parse_args()
     if a.measure:
         print(json.dumps(measure(json.loads(a.measure)), ensure_ascii=False))
         return
+    if a.selftest:
+        sys.exit(1 if selftest() else 0)
     if a.where:
         got = measured(ROOT, [(f, ch) for ch in a.where for f in 'CS'], a.jobs, forms(ROOT))
         for k, parts in got.items():
@@ -261,7 +323,7 @@ def main():
                 print(k, r, '  '.join(f'{p} {len([s for s in v if s >= BIG])} of {BIG}+ / {sum(v)} cells' for p, v in zip(STYLES, row)))
         return
     if not a.ref:
-        ap.error('give REF, or --where')
+        ap.error('give REF, --where or --selftest')
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / 'base'
         try:
@@ -280,13 +342,13 @@ def main():
     for f, ch in keys:
         k = f + ch
         o, n = by_range(old.get(k, {})), by_range(now_.get(k, {}))
-        if moved(o, n):
+        got = judged(o, n, paired(was['strokes'][k], now['strokes'][k]))
+        if got is None:
             (looked if ch in a.looked else other).append(ch + ('(S)' if f == 'S' else ''))
             continue
-        for r in n:
-            for pen, x, y in worse(o[r][1], n[r][1]):
-                bad.append(k)
-                print(f'  {ch}{"(S)" if f == "S" else ""} strokes {r} {n[r][0]}, {pen} bold: openings of {BIG}+ {x[0]} -> {y[0]}, area {x[1]} -> {y[1]} cells')
+        for r, (pen, x, y) in got:
+            bad.append(k)
+            print(f'  {ch}{"(S)" if f == "S" else ""} strokes {r} {n[r][0]}, {pen} bold: openings of {BIG}+ {x[0]} -> {y[0]}, area {x[1]} -> {y[1]} cells')
     print(f'measured {len(keys)} forms changed since {a.ref} in the three bold pens')
     if code and not named:
         print(f'FAIL the drawing code changed since {a.ref} ({", ".join(code)}), which changes forms without '
