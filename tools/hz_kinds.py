@@ -61,6 +61,8 @@ def kind(pen, d):
     """1 to 5, of one stroke: its pen and its path."""
     p = ends(d)
     (x0, y0), (x1, y1) = p[0], p[-1]
+    if pen == 'N' and len(p) > 2 and y1 < p[-2][1] - 0.1 * (max(x for x, _ in p) - min(x for x, _ in p)):
+        return 5                # 臥鉤, as in a 心 inside 门: a 捺 does not turn up at its end
     if pen in 'DN':
         return 4
     if pen == 'P':
@@ -108,13 +110,13 @@ def crown(st, out, i):
     high = [(min(y for _, y in v) - top) / deep for _, v in under]       # and where it starts
     if [k for k, _ in under[:5]] == [2, 4, 4, 4, 4] and i and out[i - 1] == 1:
         return len(under) > 5 and high[5] > max(high[1:5])               # 雨: a part comes under it
+    if any(k == 1 and v[0][0] < left + 0.06 * wide and abs(v[0][1] - foot) < 0.08 * deep for k, v in under[:12]):
+        return False                                                     # shut below, as 口, 日, 黽 and 罒, whatever stands above it
     dot = ends(st[i - 1][1])[-1] if i and st[i - 1][0] == 'D' else None
     if dot and left + 0.25 * wide < dot[0] < right - 0.25 * wide and dot[1] < top + 0.1 * wide:
         return max(low) > 3.5 or high[0] > 1.2                           # 宀
     if i > 1 and out[i - 2:i] == [3, 5] and left < ends(st[i - 1][1])[0][0] < right:
         return False                                                     # ⺈ over 冂, as in 奐 and 敻
-    if any(k == 1 and v[0][0] < left + 0.06 * wide and abs(v[0][1] - foot) < 0.08 * deep for k, v in under[:12]):
-        return False                                                     # shut below, as 口, 日 and 黽
     through = [every(d) for k, (_, d) in zip(out[max(0, i - 3):i], st[max(0, i - 3):i]) if k == 2]
     if (any(left < v[0][0] < right and v[0][1] < top and v[-1][1] > foot for v in through)
             or under[0][0] == 2 and high[0] < -0.25 and low[0] > 1):
@@ -185,19 +187,33 @@ def selftest():
         got = kinds(st, lambda x: x)
         bad += got != want
         print(f'  {name}: {got}' + ('' if got == want else f', not {want}: FAIL'))
-    # drawn characters, by the left stroke of their one roof: they were misread once, squashed in a box
+    # drawn characters, and what single strokes of them are read as, by their place: a roof's left stroke is a 點 and
+    # no other stroke in the character is taken for one. They were misread once, squashed in a box.
     h = _repo.load()
     from hanzi import flatten
-    for name, chars, want in [('冖', '豪壕嚎濠蠔睿濬璿軍', 1), ('宀', '害割喧暄宣寒', 1), ('雨 over a part', '需儒懦濡霉', 1),
-                              ('冂', '尚倘淌惝绱奂痪瓊同帛黽', 0), ('雨 by itself', '雨', 0)]:
-        for ch in chars:
+    for name, want in [
+            ('冖, the left stroke a 點', '豪6 壕9 嚎9 濠9 蠔12 睿3 濬6 璿7 軍1'),
+            ('宀, the left stroke a 點', '害2 割2 喧5 暄6 宣2 寒2'),
+            ('雨 over a part, the left stroke a 點', '需2 儒4 懦5 濡5 霉2'),
+            ('冂 or a frame shut below, the left stroke a 豎',
+             '尚4 尚6 倘6 倘8 淌7 淌9 惝7 惝9 绱7 绱9 奂3 痪8 瓊7 瓊11 同1 同4 帛2 帛6 黽1 雨2 覽10 覽15 攬13 攬18 欖14 欖19 纜16 纜21')]:
+        roofs = 'the left stroke a 點' in name
+        named = {}
+        for t in want.split():
+            named.setdefault(t[0], []).append(int(t[1:]))
+        for ch, places in named.items():
             st = flatten(h.C[ch])
-            out = [kind(k, d) for k, d in st]
-            got = sum(crown(st, out, i) for i in range(len(st) - 2))
-            if got != want:
+            plain = [kind(k, d) for k, d in st]
+            read_as = kinds(h.C[ch], flatten)
+            taken = [n for n, (a, b) in enumerate(zip(plain, read_as), 1) if str(a) != b]     # as a roof's left stroke
+            if taken != (places if roofs else []) or any(read_as[n - 1] != ('4' if roofs else '2') for n in places):
                 bad += 1
-                print(f'  {ch}: {got} read as 點, not {want}: FAIL')
-        print(f'  {name}: the left stroke in {chars}')
+                print(f'  {ch}: strokes {taken} read as a roof\'s 點; {places} should be ' + ('that' if roofs else '豎') + ': FAIL')
+        print(f'  {name}: {want}')
+    for ch, n, want in [('闷', 5, '5'), ('焖', 9, '5'), ('悶', 10, '5'), ('大', 3, '4'), ('之', 4, '4')]:
+        got = kinds(h.C[ch], flatten)[n - 1]
+        bad += got != want
+        print(f'  {ch}, stroke {n}: {got}' + ('' if got == want else f', not {want}: FAIL'))
     with tempfile.TemporaryDirectory() as tmp:
         for name, text in [('a line it cannot read', '甲 12x\n'), ('two lists for one character', '甲 12\n甲 21\n'), ('a file in Big5', '甲 12\n')]:
             f = Path(tmp) / 'digits.txt'
