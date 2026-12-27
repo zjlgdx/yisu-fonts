@@ -1,6 +1,7 @@
 # tools/hz_inside.py --accept: findings looked at and left for now. check, the part or the pair, how many.
 same	朮术	1
 dot	C['囪']	1
+dot	C['曇']#3	1
 dot	C['矚']#4	1
 dot	C['窗']	1
 dot	C['薹']#2	1
